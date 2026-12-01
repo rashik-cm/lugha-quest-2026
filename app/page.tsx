@@ -1,18 +1,182 @@
+
 'use client';
 import {useEffect,useState} from 'react';
+
 type Q={id:number;question:string;options:string[]};
+
 export default function Home(){
  const [settings,setSettings]=useState<any>({title:'LUGHA QUEST 2026',subtitle:'Arabic Language Day Competition',status:'Draft',accent_color:'#d7a84b'});
  const [form,setForm]=useState({name:'',institution:'',category:'Sub Junior',competition_code:''});
  const [quiz,setQuiz]=useState<{participantId:number;questions:Q[];duration:number}|null>(null);
- const [answers,setAnswers]=useState<Record<number,number>>({});const [left,setLeft]=useState(0);const [busy,setBusy]=useState(false);const [msg,setMsg]=useState('');const [done,setDone]=useState<any>(null);
- useEffect(()=>{fetch('/api/public/settings').then(r=>r.json()).then(setSettings).catch(()=>{});},[]);
- useEffect(()=>{if(!quiz||done)return;const t=setInterval(()=>setLeft(v=>{if(v<=1){clearInterval(t);return 0;}return v-1;}),1000);return()=>clearInterval(t);},[quiz,done]);
- useEffect(()=>{if(quiz&&left===0&&!done)submit();},[left]);
- async function start(){setBusy(true);setMsg('');try{const r=await fetch('/api/participant/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(form)});const d=await r.json();if(!r.ok)throw new Error(d.error);setQuiz(d);setLeft(d.duration*60);setAnswers({});}catch(e){setMsg(e instanceof Error?e.message:'Unable to start');}finally{setBusy(false);}}
- async function submit(){if(!quiz||busy||done)return;setBusy(true);try{const r=await fetch('/api/quiz/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({participantId:quiz.participantId,answers:quiz.questions.map(q=>({questionId:q.id,answer:answers[q.id]??-1}))})});const d=await r.json();if(!r.ok)throw new Error(d.error);setDone(d);}catch(e){setMsg(e instanceof Error?e.message:'Submit failed');}finally{setBusy(false);}}
- const fmt=(n:number)=>`${Math.floor(n/60).toString().padStart(2,'0')}:${(n%60).toString().padStart(2,'0')}`;
- return <main className="wrap"><header className="top"><div className="brand">✦ LUGHA QUEST 2026</div><a href="/admin" className="small">Admin Login ↗</a></header>
- {!quiz?<><section className="hero"><div className="pill">ARABIC LANGUAGE DAY • 2026</div><h1>{settings.title||'LUGHA QUEST 2026'}</h1><p>{settings.subtitle||'Arabic Language Day Competition'}</p></section><section className="panel"><h2>Choose your category</h2><p className="muted">Select the category that applies to you, then enter your participant details.</p><div className="grid">{['Sub Junior','Junior','Senior'].map((c,i)=><button key={c} className="category" onClick={()=>setForm({...form,category:c})} style={{outline:form.category===c?`2px solid ${settings.accent_color}`:'none'}}><div className="small">CATEGORY 0{i+1}</div><h2>{c}</h2><div className="muted">{[15,20,25][i]} minutes · {[20,25,30][i]} questions</div></button>)}</div><div className="grid" style={{marginTop:22}}><div><label>Participant name</label><input value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="Enter your full name"/></div><div><label>College / Institution</label><input value={form.institution} onChange={e=>setForm({...form,institution:e.target.value})} placeholder="Institution name"/></div><div><label>Competition code</label><input value={form.competition_code} onChange={e=>setForm({...form,competition_code:e.target.value})} placeholder="Ask your coordinator"/></div></div>{msg&&<p className="notice">{msg}</p>}<div className="space"/><button onClick={start} disabled={busy}>{busy?'Please wait…':'Start Competition →'}</button><p className="small">By starting, you agree to complete the quiz independently. Do not refresh or close this page during the competition.</p></section></>:done?<section className="panel" style={{textAlign:'center',marginTop:70}}><div className="pill">SUBMISSION COMPLETE</div><h1>Well done!</h1><h2>Your score: {done.score} / {done.total}</h2><p className="muted">Your answers have been submitted successfully.</p></section>:<section className="panel" style={{marginTop:30}}><div className="top"><div><span className="pill">{form.category}</span><h2>Competition in progress</h2></div><h2 style={{color:left<60?'#ff7777':'var(--accent)'}}>{fmt(left)}</h2></div><p className="muted">Answer all questions. Your submission will be recorded when the timer ends.</p>{quiz.questions.map((q,i)=><div className="q" key={q.id}><strong>{i+1}. {q.question}</strong>{q.options.map((o,j)=><label className="option" key={j}><input type="radio" name={`q${q.id}`} checked={answers[q.id]===j} onChange={()=>setAnswers({...answers,[q.id]:j})}/>{o}</label>)}</div>)}{msg&&<p className="notice">{msg}</p>}<div className="space"/><button onClick={submit} disabled={busy}>{busy?'Submitting…':'Submit answers'}</button></section>}
- <footer className="small" style={{textAlign:'center',padding:30}}>LUGHA QUEST 2026 · Organized by the IT Department</footer></main>;
+ const [answers,setAnswers]=useState<Record<number,number>>({});
+ const [left,setLeft]=useState(0);
+ const [busy,setBusy]=useState(false);
+ const [msg,setMsg]=useState('');
+ const [done,setDone]=useState<any>(null);
+
+ useEffect(()=>{
+  fetch('/api/public/settings').then(r=>r.json()).then(setSettings).catch(()=>{});
+ },[]);
+
+ useEffect(()=>{
+  if(!quiz||done)return;
+  const t=setInterval(()=>setLeft(v=>{
+   if(v<=1){clearInterval(t);return 0;}
+   return v-1;
+  }),1000);
+  return()=>clearInterval(t);
+ },[quiz,done]);
+
+ useEffect(()=>{
+  if(quiz&&left===0&&!done)submit();
+ },[left]);
+
+ async function start(){
+  setBusy(true);
+  setMsg('');
+  try{
+   const r=await fetch('/api/participant/start',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(form)
+   });
+   const d=await r.json();
+   if(!r.ok)throw new Error(d.error);
+   setQuiz(d);
+   setLeft(d.duration*60);
+   setAnswers({});
+  }catch(e){
+   setMsg(e instanceof Error?e.message:'Unable to start');
+  }finally{
+   setBusy(false);
+  }
+ }
+
+ async function submit(){
+  if(!quiz||busy||done)return;
+  setBusy(true);
+  try{
+   const r=await fetch('/api/quiz/submit',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({
+     participantId:quiz.participantId,
+     answers:quiz.questions.map(q=>({
+      questionId:q.id,
+      answer:answers[q.id]??-1
+     }))
+    })
+   });
+   const d=await r.json();
+   if(!r.ok)throw new Error(d.error);
+   setDone(d);
+  }catch(e){
+   setMsg(e instanceof Error?e.message:'Submit failed');
+  }finally{
+   setBusy(false);
+  }
+ }
+
+ const fmt=(n:number)=>
+  `${Math.floor(n/60).toString().padStart(2,'0')}:${(n%60).toString().padStart(2,'0')}`;
+
+ return <main className="wrap">
+  <header className="top">
+   <div className="brand">✦ LUGHA QUEST 2026</div>
+   <a href="/admin" className="small">Admin Login ↗</a>
+  </header>
+
+  {!quiz?<>
+   <section className="hero">
+    <div className="pill">ARABIC LANGUAGE DAY • 2026</div>
+    <h1>{settings.title||'LUGHA QUEST 2026'}</h1>
+    <p>{settings.subtitle||'Arabic Language Day Competition'}</p>
+   </section>
+
+   <section className="panel">
+    <h2>Choose your category</h2>
+    <p className="muted">Select the category that applies to you, then enter your participant details.</p>
+
+    <div className="grid">
+     {['Sub Junior','Junior','Senior'].map((c,i)=>
+      <button key={c} className="category"
+       onClick={()=>setForm({...form,category:c})}
+       style={{outline:form.category===c?`2px solid ${settings.accent_color}`:'none'}}>
+       <div className="small">CATEGORY 0{i+1}</div>
+       <h2>{c}</h2>
+       <div className="muted">{[15,20,25][i]} minutes · {[20,25,30][i]} questions</div>
+      </button>
+     )}
+    </div>
+
+    <div className="grid" style={{marginTop:22}}>
+     <div>
+      <label>Participant name</label>
+      <input value={form.name}
+       onChange={e=>setForm({...form,name:e.target.value})}
+       placeholder="Enter your full name"/>
+     </div>
+     <div>
+      <label>College / Institution</label>
+      <input value={form.institution}
+       onChange={e=>setForm({...form,institution:e.target.value})}
+       placeholder="Institution name"/>
+     </div>
+     <div>
+      <label>Competition code</label>
+      <input value={form.competition_code}
+       onChange={e=>setForm({...form,competition_code:e.target.value})}
+       placeholder="Ask your coordinator"/>
+     </div>
+    </div>
+
+    {msg&&<p className="notice">{msg}</p>}
+    <div className="space"/>
+    <button onClick={start} disabled={busy}>
+     {busy?'Please wait…':'Start Competition →'}
+    </button>
+    <p className="small">By starting, you agree to complete the quiz independently. Do not refresh or close this page during the competition.</p>
+   </section>
+
+  </>:done?
+   <section className="panel" style={{textAlign:'center',marginTop:70}}>
+    <h1>Well done!</h1>
+   </section>
+
+  :<section className="panel" style={{marginTop:30}}>
+   <div className="top">
+    <div>
+     <span className="pill">{form.category}</span>
+     <h2>Competition in progress</h2>
+    </div>
+    <h2 style={{color:left<60?'#ff7777':'var(--accent)'}}>{fmt(left)}</h2>
+   </div>
+
+   <p className="muted">Answer all questions. Your submission will be recorded when the timer ends.</p>
+
+   {quiz.questions.map((q,i)=>
+    <div className="q" key={q.id}>
+     <strong>{i+1}. {q.question}</strong>
+     {q.options.map((o,j)=>
+      <label className="option" key={j}>
+       <input type="radio" name={`q${q.id}`}
+        checked={answers[q.id]===j}
+        onChange={()=>setAnswers({...answers,[q.id]:j})}/>
+       {o}
+      </label>
+     )}
+    </div>
+   )}
+
+   {msg&&<p className="notice">{msg}</p>}
+   <div className="space"/>
+   <button onClick={submit} disabled={busy}>
+    {busy?'Submitting…':'Submit answers'}
+   </button>
+  </section>}
+
+  <footer className="small" style={{textAlign:'center',padding:30}}>
+   LUGHA QUEST 2026 · Organized by the IT Department
+  </footer>
+ </main>;
 }

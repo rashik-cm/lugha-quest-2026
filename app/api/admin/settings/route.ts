@@ -13,9 +13,23 @@ export async function POST(req: Request) {
     }
     await sqlClient()`
       UPDATE settings SET
-        title = ${s.title},
-        subtitle = ${s.subtitle},
-        accent_color = ${s.accent_color},
+        title = ${s.title ?? null},
+        subtitle = ${s.subtitle ?? null},
+        hero_badge = ${s.hero_badge ?? null},
+        category_heading = ${s.category_heading ?? null},
+        category_description = ${s.category_description ?? null},
+        participant_name_label = ${s.participant_name_label ?? null},
+        institution_label = ${s.institution_label ?? null},
+        competition_code_label = ${s.competition_code_label ?? null},
+        start_button_text = ${s.start_button_text ?? null},
+        instruction_text = ${s.instruction_text ?? null},
+        quiz_heading = ${s.quiz_heading ?? null},
+        submit_button_text = ${s.submit_button_text ?? null},
+        completion_badge = ${s.completion_badge ?? null},
+        completion_heading = ${s.completion_heading ?? null},
+        completion_message = ${s.completion_message ?? null},
+        footer_text = ${s.footer_text ?? null},
+        accent_color = ${s.accent_color ?? null},
         secondary_color = ${s.secondary_color ?? null},
         background_color = ${s.background_color ?? null},
         panel_color = ${s.panel_color ?? null},
@@ -23,8 +37,9 @@ export async function POST(req: Request) {
         muted_color = ${s.muted_color ?? null},
         button_text_color = ${s.button_text_color ?? null},
         logo_url = ${s.logo_url ?? null},
-        background_image_url = ${s.background_image_url ?? null},
-        competition_code = ${s.competition_code},
+        page_background_image = ${s.page_background_image ?? null},
+        font_family = ${s.font_family ?? null},
+        competition_code = ${s.competition_code ?? null},
         status = ${s.status},
         updated_at = NOW()
       WHERE id = 1`;

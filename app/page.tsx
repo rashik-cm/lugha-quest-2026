@@ -24,9 +24,14 @@ export default function Home(){
  // Apply background image / colours to the whole page
  useEffect(()=>{
   const b=document.body.style;
-  if(settings.background_image_url){
-   b.backgroundImage=`linear-gradient(rgba(0,0,0,.55),rgba(0,0,0,.55)),url(${settings.background_image_url})`;
-   b.backgroundSize='cover';
+  const url=settings.background_image_url;
+  if(url){
+   const isPattern=/\.svg($|\?)/i.test(url);
+   b.backgroundImage=isPattern
+    ?`url(${url})`
+    :`linear-gradient(rgba(0,0,0,.55),rgba(0,0,0,.55)),url(${url})`;
+   b.backgroundRepeat=isPattern?'repeat':'no-repeat';
+   b.backgroundSize=isPattern?'120px 120px':'cover';
    b.backgroundPosition='center';
    b.backgroundAttachment='fixed';
   }else{

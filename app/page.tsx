@@ -5,10 +5,11 @@ type Q={id:number;question:string;options:string[]};
 type Quiz={participantId:number;questions:Q[];duration:number;endsAt:number};
 
 const KEY='lugha_quiz_v1';
+const INSTITUTION='Darul Arqam';
 
 export default function Home(){
  const [settings,setSettings]=useState<any>({title:'LUGHA QUEST 2026',subtitle:'Arabic Language Day Competition',status:'Draft',accent_color:'#d7a84b'});
- const [form,setForm]=useState({name:'',institution:'',category:'Sub Junior',competition_code:''});
+ const [form,setForm]=useState({name:'',institution:INSTITUTION,category:'Sub Junior',competition_code:''});
  const [quiz,setQuiz]=useState<Quiz|null>(null);
  const [answers,setAnswers]=useState<Record<number,number>>({});
  const [left,setLeft]=useState(0);
@@ -34,8 +35,6 @@ export default function Home(){
    b.backgroundSize=isPattern?'120px 120px':'cover';
    b.backgroundPosition='center';
    b.backgroundAttachment='fixed';
-  }else{
-   b.backgroundImage='';
   }
   if(settings.background_color)b.backgroundColor=settings.background_color;
   if(settings.text_color)b.color=settings.text_color;
@@ -51,7 +50,7 @@ export default function Home(){
     else if(s.quiz&&s.quiz.endsAt>Date.now()){
      setQuiz(s.quiz);
      setAnswers(s.answers||{});
-     setForm(s.form||form);
+     setForm({...(s.form||form),institution:INSTITUTION});
      setLeft(Math.max(0,Math.floor((s.quiz.endsAt-Date.now())/1000)));
     }
    }
@@ -90,7 +89,7 @@ export default function Home(){
    const r=await fetch('/api/participant/start',{
     method:'POST',
     headers:{'Content-Type':'application/json'},
-    body:JSON.stringify(form)
+    body:JSON.stringify({...form,institution:INSTITUTION})
    });
    const d=await r.json();
    if(!r.ok)throw new Error(d.error);
@@ -185,9 +184,7 @@ export default function Home(){
      </div>
      <div>
       <label>College / Institution</label>
-      <input value={form.institution}
-       onChange={e=>setForm({...form,institution:e.target.value})}
-       placeholder="Institution name"/>
+      <input value={INSTITUTION} readOnly/>
      </div>
      <div>
       <label>Competition code</label>

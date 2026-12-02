@@ -21,6 +21,21 @@ export default function Home(){
   fetch('/api/public/settings',{cache:'no-store'}).then(r=>r.json()).then(setSettings).catch(()=>{});
  },[]);
 
+ // Apply background image / colours to the whole page
+ useEffect(()=>{
+  const b=document.body.style;
+  if(settings.background_image_url){
+   b.backgroundImage=`linear-gradient(rgba(0,0,0,.55),rgba(0,0,0,.55)),url(${settings.background_image_url})`;
+   b.backgroundSize='cover';
+   b.backgroundPosition='center';
+   b.backgroundAttachment='fixed';
+  }else{
+   b.backgroundImage='';
+  }
+  if(settings.background_color)b.backgroundColor=settings.background_color;
+  if(settings.text_color)b.color=settings.text_color;
+ },[settings]);
+
  // Restore an in-progress quiz after refresh
  useEffect(()=>{
   try{
@@ -120,12 +135,7 @@ export default function Home(){
   ...(settings.panel_color&&{'--panel':settings.panel_color}),
   ...(settings.text_color&&{'--text':settings.text_color}),
   ...(settings.muted_color&&{'--muted':settings.muted_color}),
-  ...(settings.button_text_color&&{'--button-text':settings.button_text_color}),
-  ...(settings.background_image_url&&{
-   backgroundImage:`url(${settings.background_image_url})`,
-   backgroundSize:'cover',
-   backgroundAttachment:'fixed'
-  })
+  ...(settings.button_text_color&&{'--button-text':settings.button_text_color})
  };
 
  return <main className="wrap" style={theme}>

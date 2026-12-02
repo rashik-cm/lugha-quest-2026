@@ -1,4 +1,3 @@
-
 'use client';
 import {useEffect,useState} from 'react';
 
@@ -15,7 +14,7 @@ export default function Home(){
  const [done,setDone]=useState<any>(null);
 
  useEffect(()=>{
-  fetch('/api/public/settings').then(r=>r.json()).then(setSettings).catch(()=>{});
+  fetch('/api/public/settings',{cache:'no-store'}).then(r=>r.json()).then(setSettings).catch(()=>{});
  },[]);
 
  useEffect(()=>{
@@ -69,7 +68,7 @@ export default function Home(){
    });
    const d=await r.json();
    if(!r.ok)throw new Error(d.error);
-   setDone(d);
+   setDone({ok:true});
   }catch(e){
    setMsg(e instanceof Error?e.message:'Submit failed');
   }finally{
@@ -80,9 +79,28 @@ export default function Home(){
  const fmt=(n:number)=>
   `${Math.floor(n/60).toString().padStart(2,'0')}:${(n%60).toString().padStart(2,'0')}`;
 
- return <main className="wrap">
+ const theme:any={
+  '--accent':settings.accent_color||'#d7a84b',
+  ...(settings.secondary_color&&{'--secondary':settings.secondary_color}),
+  ...(settings.background_color&&{'--bg':settings.background_color}),
+  ...(settings.panel_color&&{'--panel':settings.panel_color}),
+  ...(settings.text_color&&{'--text':settings.text_color}),
+  ...(settings.muted_color&&{'--muted':settings.muted_color}),
+  ...(settings.button_text_color&&{'--button-text':settings.button_text_color}),
+  ...(settings.background_image_url&&{
+   backgroundImage:`url(${settings.background_image_url})`,
+   backgroundSize:'cover',
+   backgroundAttachment:'fixed'
+  })
+ };
+
+ return <main className="wrap" style={theme}>
   <header className="top">
-   <div className="brand">✦ LUGHA QUEST 2026</div>
+   <div className="brand">
+    {settings.logo_url
+     ?<img src={settings.logo_url} alt="logo" style={{height:36}}/>
+     :'✦ LUGHA QUEST 2026'}
+   </div>
    <a href="/admin" className="small">Admin Login ↗</a>
   </header>
 

@@ -1,7 +1,7 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Arabic:wght@400;600;700&display=swap');
 :root{color-scheme:dark;--bg:#080d18;--panel:#111a2b;--secondary:#25334d;--line:#26344d;--muted:#9eacc4;--accent:#d7a84b;--text:#f6f7fb;--button-text:#1b1720}
 *{box-sizing:border-box}
-body{margin:0;background-color:var(--bg);background-image:radial-gradient(ellipse at top,color-mix(in srgb,var(--bg) 82%,white) 0,var(--bg) 55%);color:var(--text);font-family:Inter,Arial,sans-serif;min-height:100vh}
+body{margin:0;background-color:var(--bg);background-image:url('/bg.svg');background-size:120px 120px;background-repeat:repeat;background-attachment:fixed;color:var(--text);font-family:Inter,Arial,sans-serif;min-height:100vh}
 button,input,select,textarea{font:inherit}
 button{cursor:pointer;border:0;border-radius:10px;padding:12px 18px;background:var(--accent);color:var(--button-text);font-weight:800}
 button:disabled{opacity:.5;cursor:not-allowed}

@@ -2,33 +2,66 @@
 import {useEffect,useState} from 'react';
 
 type Q={id:number;question:string;options:string[]};
+type Quiz={participantId:number;questions:Q[];duration:number;endsAt:number};
+
+const KEY='lugha_quiz_v1';
 
 export default function Home(){
  const [settings,setSettings]=useState<any>({title:'LUGHA QUEST 2026',subtitle:'Arabic Language Day Competition',status:'Draft',accent_color:'#d7a84b'});
  const [form,setForm]=useState({name:'',institution:'',category:'Sub Junior',competition_code:''});
- const [quiz,setQuiz]=useState<{participantId:number;questions:Q[];duration:number}|null>(null);
+ const [quiz,setQuiz]=useState<Quiz|null>(null);
  const [answers,setAnswers]=useState<Record<number,number>>({});
  const [left,setLeft]=useState(0);
  const [busy,setBusy]=useState(false);
  const [msg,setMsg]=useState('');
  const [done,setDone]=useState<any>(null);
+ const [ready,setReady]=useState(false);
 
  useEffect(()=>{
   fetch('/api/public/settings',{cache:'no-store'}).then(r=>r.json()).then(setSettings).catch(()=>{});
  },[]);
 
+ // Restore an in-progress quiz after refresh
+ useEffect(()=>{
+  try{
+   const raw=sessionStorage.getItem(KEY);
+   if(raw){
+    const s=JSON.parse(raw);
+    if(s.done){setDone({ok:true});setQuiz(s.quiz);}
+    else if(s.quiz&&s.quiz.endsAt>Date.now()){
+     setQuiz(s.quiz);
+     setAnswers(s.answers||{});
+     setForm(s.form||form);
+     setLeft(Math.max(0,Math.floor((s.quiz.endsAt-Date.now())/1000)));
+    }
+   }
+  }catch{}
+  setReady(true);
+ // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[]);
+
+ // Save progress
+ useEffect(()=>{
+  if(!ready)return;
+  try{
+   if(quiz)sessionStorage.setItem(KEY,JSON.stringify({quiz,answers,form,done:!!done}));
+  }catch{}
+ },[quiz,answers,form,done,ready]);
+
  useEffect(()=>{
   if(!quiz||done)return;
-  const t=setInterval(()=>setLeft(v=>{
-   if(v<=1){clearInterval(t);return 0;}
-   return v-1;
-  }),1000);
+  const t=setInterval(()=>{
+   const s=Math.max(0,Math.floor((quiz.endsAt-Date.now())/1000));
+   setLeft(s);
+   if(s===0)clearInterval(t);
+  },1000);
   return()=>clearInterval(t);
  },[quiz,done]);
 
  useEffect(()=>{
-  if(quiz&&left===0&&!done)submit();
- },[left]);
+  if(quiz&&left===0&&!done&&ready)submit();
+ // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[left,quiz,ready]);
 
  async function start(){
   setBusy(true);
@@ -41,7 +74,8 @@ export default function Home(){
    });
    const d=await r.json();
    if(!r.ok)throw new Error(d.error);
-   setQuiz(d);
+   const endsAt=Date.now()+d.duration*60*1000;
+   setQuiz({...d,endsAt});
    setLeft(d.duration*60);
    setAnswers({});
   }catch(e){
@@ -153,7 +187,7 @@ export default function Home(){
     <button onClick={start} disabled={busy}>
      {busy?'Please wait…':'Start Competition →'}
     </button>
-    <p className="small">By starting, you agree to complete the quiz independently. Do not refresh or close this page during the competition.</p>
+    <p className="small">By starting, you agree to complete the quiz independently. Do not close this page during the competition.</p>
    </section>
 
   </>:done?

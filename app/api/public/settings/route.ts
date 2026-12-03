@@ -8,7 +8,7 @@ export async function GET() {
     const [s] = await sqlClient()`
       SELECT title, subtitle, accent_color, secondary_color, background_color,
              panel_color, text_color, muted_color, button_text_color,
-             logo_url, background_image_url, status
+             logo_url, page_background_image, status
       FROM settings WHERE id = 1`;
     return NextResponse.json(s || {}, {
       headers: { 'Cache-Control': 'no-store' },

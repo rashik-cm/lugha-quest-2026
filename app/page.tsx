@@ -22,10 +22,9 @@ export default function Home(){
   fetch('/api/public/settings',{cache:'no-store'}).then(r=>r.json()).then(setSettings).catch(()=>{});
  },[]);
 
- // Apply background image / colours to the whole page
+ // Apply background image / colours / font to the whole page
  useEffect(()=>{
   const b=document.body.style;
-  // FIX: the API and admin editor use page_background_image
   const url=settings.page_background_image||settings.background_image_url;
   if(url){
    const isPattern=/\.svg($|\?)/i.test(url)||url.startsWith('data:image/svg');
@@ -37,7 +36,6 @@ export default function Home(){
    b.backgroundPosition='center';
    b.backgroundAttachment='fixed';
   }else{
-   // Photo removed: clear inline background so the CSS default (bg.svg) returns
    b.backgroundImage='';
    b.backgroundRepeat='';
    b.backgroundSize='';
@@ -46,6 +44,7 @@ export default function Home(){
   }
   if(settings.background_color)b.backgroundColor=settings.background_color;
   if(settings.text_color)b.color=settings.text_color;
+  if(settings.font_family)b.fontFamily=`${settings.font_family}, system-ui, sans-serif`;
  },[settings]);
 
  // Restore an in-progress quiz after refresh
@@ -147,7 +146,8 @@ export default function Home(){
   ...(settings.panel_color&&{'--panel':settings.panel_color}),
   ...(settings.text_color&&{'--text':settings.text_color}),
   ...(settings.muted_color&&{'--muted':settings.muted_color}),
-  ...(settings.button_text_color&&{'--button-text':settings.button_text_color})
+  ...(settings.button_text_color&&{'--button-text':settings.button_text_color}),
+  ...(settings.font_family&&{fontFamily:`${settings.font_family}, system-ui, sans-serif`})
  };
 
  return <main className="wrap" style={theme}>
@@ -162,14 +162,14 @@ export default function Home(){
 
   {!quiz?<>
    <section className="hero">
-    <div className="pill">ARABIC LANGUAGE DAY • 2026</div>
+    <div className="pill">{settings.hero_badge||'ARABIC LANGUAGE DAY • 2026'}</div>
     <h1>{settings.title||'LUGHA QUEST 2026'}</h1>
     <p>{settings.subtitle||'Arabic Language Day Competition'}</p>
    </section>
 
    <section className="panel">
-    <h2>Choose your category</h2>
-    <p className="muted">Select the category that applies to you, then enter your participant details.</p>
+    <h2>{settings.category_heading||'Choose your category'}</h2>
+    <p className="muted">{settings.category_description||'Select the category that applies to you, then enter your participant details.'}</p>
 
     <div className="grid">
      {['Sub Junior','Junior','Senior'].map((c,i)=>
@@ -185,17 +185,17 @@ export default function Home(){
 
     <div className="grid" style={{marginTop:22}}>
      <div>
-      <label>Participant name</label>
+      <label>{settings.participant_name_label||'Participant name'}</label>
       <input value={form.name}
        onChange={e=>setForm({...form,name:e.target.value})}
        placeholder="Enter your full name"/>
      </div>
      <div>
-      <label>College / Institution</label>
+      <label>{settings.institution_label||'College / Institution'}</label>
       <input value={INSTITUTION} readOnly/>
      </div>
      <div>
-      <label>Competition code</label>
+      <label>{settings.competition_code_label||'Competition code'}</label>
       <input value={form.competition_code}
        onChange={e=>setForm({...form,competition_code:e.target.value})}
        placeholder="Ask your coordinator"/>
@@ -205,21 +205,23 @@ export default function Home(){
     {msg&&<p className="notice">{msg}</p>}
     <div className="space"/>
     <button onClick={start} disabled={busy}>
-     {busy?'Please wait…':'Start Competition →'}
+     {busy?'Please wait…':(settings.start_button_text||'Start Competition →')}
     </button>
-    <p className="small">By starting, you agree to complete the quiz independently. Do not close this page during the competition.</p>
+    <p className="small">{settings.instruction_text||'By starting, you agree to complete the quiz independently. Do not close this page during the competition.'}</p>
    </section>
 
   </>:done?
    <section className="panel" style={{textAlign:'center',marginTop:70}}>
-    <h1>Well done!</h1>
+    {settings.completion_badge&&<div className="pill">{settings.completion_badge}</div>}
+    <h1>{settings.completion_heading||'Well done!'}</h1>
+    {settings.completion_message&&<p className="muted">{settings.completion_message}</p>}
    </section>
 
   :<section className="panel" style={{marginTop:30}}>
    <div className="top">
     <div>
      <span className="pill">{form.category}</span>
-     <h2>Competition in progress</h2>
+     <h2>{settings.quiz_heading||'Competition in progress'}</h2>
     </div>
     <h2 style={{color:left<60?'#ff7777':'var(--accent)'}}>{fmt(left)}</h2>
    </div>
@@ -243,12 +245,12 @@ export default function Home(){
    {msg&&<p className="notice">{msg}</p>}
    <div className="space"/>
    <button onClick={submit} disabled={busy}>
-    {busy?'Submitting…':'Submit answers'}
+    {busy?'Submitting…':(settings.submit_button_text||'Submit answers')}
    </button>
   </section>}
 
   <footer className="small" style={{textAlign:'center',padding:30}}>
-   LUGHA QUEST 2026 · Organized by the IT Department
+   {settings.footer_text||'LUGHA QUEST 2026 · Organized by the IT Department'}
   </footer>
  </main>;
 }

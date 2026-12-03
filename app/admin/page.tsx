@@ -11,7 +11,42 @@ export default function Admin(){const [logged,setLogged]=useState(false),[passwo
  async function logout(){await fetch('/api/admin/logout',{method:'POST'});setLogged(false);setData(null);}
  function csv(){const rows=[['Name','Institution','Category','Score','Total','Submitted'],...(data?.results||[]).map((r:any)=>[r.name,r.institution,r.category,r.score,r.total,r.submitted_at])];const content=rows.map((r:any[])=>r.map(v=>`"${String(v??'').replaceAll('"','""')}"`).join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type:'text/csv'}));a.download='lugha-quest-results.csv';a.click();URL.revokeObjectURL(a.href);}
  const setSetting=(k:string,v:any)=>setData((d:any)=>({...d,settings:{...d.settings,[k]:v}}));
- function pickImage(key:string,maxW:number,png?:boolean){const inp=document.createElement('input');inp.type='file';inp.accept='image/*';inp.onchange=()=>{const f=inp.files?.[0];if(!f)return;if(f.type==='image/svg+xml'){const rd=new FileReader();rd.onload=()=>setSetting(key,String(rd.result));rd.readAsDataURL(f);return;}const img=new Image();const u=URL.createObjectURL(f);img.onload=()=>{const s=Math.min(1,maxW/img.width);const c=document.createElement('canvas');c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);c.getContext('2d')!.drawImage(img,0,0,c.width,c.height);setSetting(key,png?c.toDataURL('image/png'):c.toDataURL('image/jpeg',0.7));URL.revokeObjectURL(u);setError('Image selected. Click "Save & publish website" to apply.');};img.onerror=()=>setError('Could not read this image');img.src=u;};inp.click();}
+ function pickImage(key:string,maxW:number,png?:boolean){
+  const inp=document.createElement('input');
+  inp.type='file';
+  inp.accept='image/*';
+  inp.style.display='none';
+  document.body.appendChild(inp);
+  inp.onchange=()=>{
+   const f=inp.files?.[0];
+   if(inp.parentNode)inp.parentNode.removeChild(inp);
+   if(!f)return;
+   const rd=new FileReader();
+   rd.onerror=()=>setError('Could not read this file');
+   rd.onload=()=>{
+    const result=String(rd.result);
+    if(f.type==='image/svg+xml'){
+     setSetting(key,result);
+     setError('Image selected. Click "Save & publish website" to apply.');
+     return;
+    }
+    const img=new Image();
+    img.onload=()=>{
+     const s=Math.min(1,maxW/img.width);
+     const c=document.createElement('canvas');
+     c.width=Math.round(img.width*s);
+     c.height=Math.round(img.height*s);
+     c.getContext('2d')!.drawImage(img,0,0,c.width,c.height);
+     setSetting(key,png?c.toDataURL('image/png'):c.toDataURL('image/jpeg',0.7));
+     setError('Image selected. Click "Save & publish website" to apply.');
+    };
+    img.onerror=()=>setError('Could not decode this image. Try a JPG or PNG.');
+    img.src=result;
+   };
+   rd.readAsDataURL(f);
+  };
+  inp.click();
+ }
  if(!logged)return <main className="wrap" style={{maxWidth:500,paddingTop:100}}><a href="/" className="small">← Back to website</a><section className="panel" style={{marginTop:20}}><div className="brand">LUGHA QUEST 2026</div><h1>Admin Login</h1><p className="muted">Enter the administrator password to continue.</p><label>Admin password</label><input type="password" value={password} onChange={e=>setPassword(e.target.value)} onKeyDown={e=>e.key==='Enter'&&login()} placeholder="Password"/>{error&&<p className="notice">{error}</p>}<div className="space"/><button onClick={login}>Secure Login</button></section></main>;
  const results=(data.results||[]).filter((r:any)=>filter==='All'||r.category===filter);
  return <main className="wrap"><header className="top"><div><div className="brand">LUGHA QUEST 2026</div><h1>Admin Dashboard</h1></div><div className="row"><a href="/" className="small">View website ↗</a><button className="secondary" onClick={logout}>Logout</button></div></header><nav className="adminnav">{['Results','Questions','Settings','Website Editor'].map(t=><button className={tab===t?'':'secondary'} key={t} onClick={()=>setTab(t)}>{t}</button>)}</nav>{error&&<p className="notice">{error}</p>}

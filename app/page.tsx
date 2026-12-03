@@ -25,16 +25,24 @@ export default function Home(){
  // Apply background image / colours to the whole page
  useEffect(()=>{
   const b=document.body.style;
-  const url=settings.background_image_url;
+  // FIX: the API and admin editor use page_background_image
+  const url=settings.page_background_image||settings.background_image_url;
   if(url){
-   const isPattern=/\.svg($|\?)/i.test(url);
+   const isPattern=/\.svg($|\?)/i.test(url)||url.startsWith('data:image/svg');
    b.backgroundImage=isPattern
-    ?`url(${url})`
-    :`linear-gradient(rgba(0,0,0,.55),rgba(0,0,0,.55)),url(${url})`;
+    ?`url("${url}")`
+    :`linear-gradient(rgba(0,0,0,.55),rgba(0,0,0,.55)),url("${url}")`;
    b.backgroundRepeat=isPattern?'repeat':'no-repeat';
    b.backgroundSize=isPattern?'120px 120px':'cover';
    b.backgroundPosition='center';
    b.backgroundAttachment='fixed';
+  }else{
+   // Photo removed: clear inline background so the CSS default (bg.svg) returns
+   b.backgroundImage='';
+   b.backgroundRepeat='';
+   b.backgroundSize='';
+   b.backgroundPosition='';
+   b.backgroundAttachment='';
   }
   if(settings.background_color)b.backgroundColor=settings.background_color;
   if(settings.text_color)b.color=settings.text_color;

@@ -2,6 +2,11 @@ import { NextResponse } from 'next/server';
 import { isAdmin } from '@/lib/auth';
 import { sqlClient } from '@/lib/db';
 
+const toInt = (v: any) => {
+  const n = Math.round(Number(v));
+  return v !== '' && v != null && Number.isFinite(n) && n >= 1 ? n : null;
+};
+
 export async function POST(req: Request) {
   if (!(await isAdmin())) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -48,6 +53,13 @@ export async function POST(req: Request) {
         page_background_image = ${s.page_background_image ?? null},
         font_family = ${s.font_family ?? null},
         competition_code = ${s.competition_code ?? null},
+        sub_junior_minutes = ${toInt(s.sub_junior_minutes)},
+        sub_junior_questions = ${toInt(s.sub_junior_questions)},
+        junior_minutes = ${toInt(s.junior_minutes)},
+        junior_questions = ${toInt(s.junior_questions)},
+        senior_minutes = ${toInt(s.senior_minutes)},
+        senior_questions = ${toInt(s.senior_questions)},
+        show_leaderboard = ${!!s.show_leaderboard},
         status = ${s.status},
         updated_at = NOW()
       WHERE id = 1`;

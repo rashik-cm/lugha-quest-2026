@@ -64,6 +64,8 @@ export default function Home(){
  const [camOn,setCamOn]=useState(false);
  const [camMsg,setCamMsg]=useState('');
  const [faceNote,setFaceNote]=useState('');
+ const [noCam,setNoCam]=useState(false);
+ const [noCamAsk,setNoCamAsk]=useState(false);
 
  const videoRef=useRef<HTMLVideoElement|null>(null);
  const streamRef=useRef<MediaStream|null>(null);
@@ -71,6 +73,7 @@ export default function Home(){
  const quizRef=useRef<Quiz|null>(null);
  const lastFlagAt=useRef<Record<string,number>>({});
  const hiddenRef=useRef(false);
+ const noCamRef=useRef(false);
  quizRef.current=quiz;
  const camRequired=!!settings.require_camera;
 
@@ -198,6 +201,12 @@ export default function Home(){
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[quiz?.participantId,done,camRequired,camOn]);
 
+ // Participant continued without a camera: tell the organizers
+ useEffect(()=>{
+  if(quiz&&!done&&camRequired&&noCam)snap('no_camera');
+ // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[quiz?.participantId,noCam]);
+
  // Face check (no face / more than one face)
  useEffect(()=>{
   if(!quiz||done||!camRequired||!camOn)return;
@@ -225,7 +234,7 @@ export default function Home(){
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[quiz?.participantId,done,camRequired,camOn]);
 
- async function openCamera():Promise<boolean>{
+ async function openCamera():Promise<'ok'|'missing'|'denied'>{
   try{
    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('no camera');
    const st=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:480},facingMode:'user'},audio:false});
@@ -234,11 +243,14 @@ export default function Home(){
    st.getVideoTracks()[0].addEventListener('ended',()=>{setCamOn(false);snap('camera_off');});
    setCamOn(true);
    setCamMsg('');
-   return true;
-  }catch{
+   setNoCamAsk(false);
+   return 'ok';
+  }catch(e:any){
    setCamOn(false);
-   setCamMsg('Camera access is required. Please allow the camera in your browser and try again.');
-   return false;
+   const missing=e?.name==='NotFoundError'||e?.name==='DevicesNotFoundError'||e?.message==='no camera';
+   setNoCamAsk(missing);
+   setCamMsg(missing?'No camera was found on this device.':'Camera access is required. Please allow the camera in your browser and try again.');
+   return missing?'missing':'denied';
   }
  }
 
@@ -282,9 +294,10 @@ export default function Home(){
   }
   setBusy(true);
   try{
-   if(camRequired){
-    const ok=await openCamera();
-    if(!ok)throw new Error('Camera access is required to join this competition. Please allow the camera and try again.');
+   if(camRequired&&!noCamRef.current){
+    const res=await openCamera();
+    if(res==='missing')return;
+    if(res==='denied')throw new Error('Camera access is required to join this competition. Please allow the camera and try again.');
    }
    const r=await fetch('/api/participant/start',{
     method:'POST',
@@ -309,6 +322,13 @@ export default function Home(){
   }finally{
    setBusy(false);
   }
+ }
+
+ function continueWithoutCamera(){
+  noCamRef.current=true;
+  setNoCam(true);
+  setNoCamAsk(false);
+  setCamMsg('');
  }
 
  async function submit(){
@@ -415,6 +435,11 @@ export default function Home(){
      <span className="small">I agree to keep my camera on during the quiz. Photos are taken at intervals and are seen only by the organizers to check fairness.</span>
     </label>}
 
+    {camRequired&&noCamAsk&&<div className="notice" style={{marginTop:14}}>
+     <p>No camera was found on this device. You can open this website on a phone or another device that has a camera, or continue without a camera. If you continue, the organizers will see that no camera was used.</p>
+     <button className="secondary" onClick={()=>{continueWithoutCamera();start();}}>Continue without camera</button>
+    </div>}
+
     {msg&&<p className="notice">{msg}</p>}
     <div className="space"/>
     <button onClick={start} disabled={busy}>
@@ -473,7 +498,7 @@ export default function Home(){
     {faceNote&&<div style={{color:'#ffb74d',marginTop:4}}>{faceNote}</div>}
    </div>}
 
-  {quiz&&!done&&ready&&camRequired&&!camOn&&
+  {quiz&&!done&&ready&&camRequired&&!camOn&&!noCam&&
    <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.85)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:998,padding:20}}>
     <div className="panel" style={{maxWidth:420,textAlign:'center'}}>
      <h2>Camera required</h2>
@@ -481,6 +506,10 @@ export default function Home(){
      {camMsg&&<p className="notice">{camMsg}</p>}
      <div className="space"/>
      <button onClick={()=>openCamera()}>Turn on camera</button>
+     {noCamAsk&&<>
+      <div className="space"/>
+      <button className="secondary" onClick={continueWithoutCamera}>Continue without camera</button>
+     </>}
     </div>
    </div>}
 

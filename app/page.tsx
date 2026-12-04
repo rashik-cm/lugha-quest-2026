@@ -8,9 +8,9 @@ const KEY='lugha_quiz_v1';
 const INSTITUTION='Darul Arqam';
 const MAX_WARNINGS=3;
 const CATEGORIES=[
- {name:'Sub Junior',field:'sub_junior_info',fallback:'15 minutes · 20 questions'},
- {name:'Junior',field:'junior_info',fallback:'20 minutes · 25 questions'},
- {name:'Senior',field:'senior_info',fallback:'25 minutes · 30 questions'}
+ {name:'Sub Junior',field:'sub_junior_info',key:'sub_junior',dm:15,dq:20},
+ {name:'Junior',field:'junior_info',key:'junior',dm:20,dq:25},
+ {name:'Senior',field:'senior_info',key:'senior',dm:25,dq:30}
 ];
 
 // Arabic detection -> right-to-left + Arabic font
@@ -241,7 +241,7 @@ export default function Home(){
        style={{outline:form.category===c.name?`2px solid ${settings.accent_color}`:'none'}}>
        <div className="small">CATEGORY 0{i+1}</div>
        <h2>{c.name}</h2>
-       <div className="muted">{settings[c.field]||c.fallback}</div>
+       <div className="muted">{settings[c.field]||`${settings[c.key+'_minutes']||c.dm} minutes · ${settings[c.key+'_questions']||c.dq} questions`}</div>
       </button>
      )}
     </div>

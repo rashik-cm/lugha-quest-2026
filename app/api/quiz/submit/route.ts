@@ -3,7 +3,7 @@ import { sqlClient } from '@/lib/db';
 
 export async function POST(req: Request) {
   try {
-    const { participantId, answers } = await req.json();
+    const { participantId, answers, warnings } = await req.json();
     if (!participantId || !Array.isArray(answers)) {
       return NextResponse.json({ error: 'Invalid submission' }, { status: 400 });
     }
@@ -42,7 +42,10 @@ export async function POST(req: Request) {
     // Never count more than the number of questions given
     score = Math.min(score, Number(p.total) || score);
 
-    await sql`UPDATE participants SET score=${score}, submitted_at=NOW() WHERE id=${participantId} AND submitted_at IS NULL`;
+    // Number of times the participant left the page / fullscreen (0-99)
+    const warnCount = Math.max(0, Math.min(99, Number(warnings) || 0));
+
+    await sql`UPDATE participants SET score=${score}, warnings=${warnCount}, submitted_at=NOW() WHERE id=${participantId} AND submitted_at IS NULL`;
 
     // Score is intentionally NOT returned to the participant
     return NextResponse.json({ ok: true });

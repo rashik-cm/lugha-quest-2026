@@ -11,9 +11,9 @@ const MAX_WARNINGS=1;
 const DEDUPE_MS=1500;
 const BLUR_WAIT_MS=300;
 const CHECK_EVERY_MS=3000;
-const SEG_MS=5*60*1000;       // oro segment 5 minute
+const SEG_MS=5*60*1000;       // each recording segment = 5 minutes
 const VIDEO_BPS=250_000;      // ~20 min ≈ 35 MB
-const UPLOAD_WAIT_MS=20000;   // submit-inu munpu upload-inu kaathirikkunna max samayam
+const UPLOAD_WAIT_MS=20000;   // max wait for video upload before finishing
 const MP='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const MODEL='https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite';
 const CATEGORIES=[
@@ -118,6 +118,7 @@ export default function Home(){
  const [noCamAsk,setNoCamAsk]=useState(false);
  const [fsOk,setFsOk]=useState(false);
  const [inFs,setInFs]=useState(false);
+ const [ending,setEnding]=useState(false);
 
  const videoRef=useRef<HTMLVideoElement|null>(null);
  const streamRef=useRef<MediaStream|null>(null);
@@ -162,14 +163,17 @@ export default function Home(){
   document.head.appendChild(l);
  },[]);
 
- // Fullscreen support + state tracking (leaving full screen during the quiz is a violation)
+ // Fullscreen support + state tracking (leaving full screen / pressing Esc submits immediately)
  useEffect(()=>{
   setFsOk(canFs());
   setInFs(isFs());
   const onChange=()=>{
    const now=isFs();
    setInFs(now);
-   if(!now&&quizRef.current&&!doneRef.current&&readyRef.current)violate();
+   if(!now&&quizRef.current&&!doneRef.current&&readyRef.current){
+    lastViolRef.current=Date.now();
+    setWarns(MAX_WARNINGS);
+   }
   };
   document.addEventListener('fullscreenchange',onChange);
   document.addEventListener('webkitfullscreenchange',onChange);
@@ -261,13 +265,14 @@ export default function Home(){
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[left,quiz,ready]);
 
- // Anti-cheat: leaving the page/tab
+ // Anti-cheat: leaving the page/tab -> submit immediately
  useEffect(()=>{
   if(!quiz||done||!ready)return;
   const onVis=()=>{
    if(document.hidden){
     hiddenRef.current=true;
-    if(violate())setShowWarn(true);
+    lastViolRef.current=Date.now();
+    setWarns(MAX_WARNINGS);
    }else if(hiddenRef.current){
     hiddenRef.current=false;
     if(camRequired)snap('left_page');
@@ -310,7 +315,7 @@ export default function Home(){
 
  // Auto-submit after too many violations
  useEffect(()=>{
-  if(quiz&&!done&&ready&&warns>=MAX_WARNINGS)submit();
+  if(quiz&&!done&&ready&&warns>=MAX_WARNINGS){setEnding(true);submit();}
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[warns]);
 
@@ -514,6 +519,7 @@ export default function Home(){
  async function submit(){
   if(!quiz||busy||done)return;
   setBusy(true);
+  setEnding(true);
   try{
    const r=await fetch('/api/quiz/submit',{
     method:'POST',
@@ -538,6 +544,7 @@ export default function Home(){
    stopCamera();
    exitFs();
   }catch(e){
+   setEnding(false);
    setMsg(e instanceof Error?e.message:'Submit failed');
   }finally{
    setBusy(false);
@@ -615,7 +622,7 @@ export default function Home(){
 
     {camRequired&&<label style={{display:'flex',gap:10,alignItems:'flex-start',marginTop:18}}>
      <input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} style={{width:'auto',marginTop:4}}/>
-     <span className="small">I agree to keep my camera on during the quiz. Photos are taken at intervals and are seen only by the organizers to check fairness.</span>
+     <span className="small">I agree to keep my camera on during the quiz. My camera is recorded as video during the quiz, and the recording is seen only by the organizers to check fairness.</span>
     </label>}
 
     {camRequired&&noCamAsk&&<div className="notice" style={{marginTop:14}}>
@@ -681,20 +688,18 @@ export default function Home(){
     {faceNote&&<div style={{color:'#ffb74d',marginTop:4}}>{faceNote}</div>}
    </div>}
 
-  {quiz&&!done&&ready&&fsOk&&!inFs&&warns<MAX_WARNINGS&&
+  {quiz&&!done&&ready&&fsOk&&!inFs&&warns<MAX_WARNINGS&&!ending&&
    <div style={{position:'fixed',inset:0,background:'#05070d',display:'flex',alignItems:'center',justifyContent:'center',zIndex:997,padding:20}}>
     <div className="panel" style={{maxWidth:420,textAlign:'center'}}>
-     <h2 style={warns>=1?{color:'#ff7777'}:undefined}>{warns>=1?'Warning':'Full screen required'}</h2>
-     {warns>=1
-      ?<p>You left full screen. This is not allowed. If you leave full screen or the page again, your quiz will be submitted automatically.</p>
-      :<p>The competition must be taken in full screen.</p>}
+     <h2>Full screen required</h2>
+     <p>The competition must be taken in full screen.</p>
      <p>Press <strong>Enter</strong> or click the button to go back to full screen. Your timer is still running.</p>
      <div className="space"/>
      <button autoFocus onClick={enterFs}>Return to full screen (Enter)</button>
     </div>
    </div>}
 
-  {quiz&&!done&&ready&&camRequired&&!camOn&&!noCam&&
+  {quiz&&!done&&ready&&camRequired&&!camOn&&!noCam&&!ending&&warns<MAX_WARNINGS&&
    <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.85)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:998,padding:20}}>
     <div className="panel" style={{maxWidth:420,textAlign:'center'}}>
      <h2>Camera required</h2>
@@ -709,13 +714,11 @@ export default function Home(){
     </div>
    </div>}
 
-  {showWarn&&quiz&&!done&&warns<MAX_WARNINGS&&
-   <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.75)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:999,padding:20}}>
+  {quiz&&!done&&ending&&
+   <div style={{position:'fixed',inset:0,background:'#05070d',display:'flex',alignItems:'center',justifyContent:'center',zIndex:1000,padding:20}}>
     <div className="panel" style={{maxWidth:420,textAlign:'center'}}>
-     <h2 style={{color:'#ff7777'}}>Warning</h2>
-     <p>You left the competition page. This is not allowed. If you leave the page or full screen again, your quiz will be submitted automatically.</p>
-     <div className="space"/>
-     <button onClick={()=>setShowWarn(false)}>I understand, continue</button>
+     <h2>Submitting your answers…</h2>
+     <p>Please wait. Do not close this page.</p>
     </div>
    </div>}
 

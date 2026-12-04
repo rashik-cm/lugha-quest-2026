@@ -1,12 +1,16 @@
 'use client';
-import {useEffect,useState,useRef} from 'react';
+import {useEffect,useRef,useState} from 'react';
 
 type Q={id:number;question:string;options:string[];map?:number[]};
 type Quiz={participantId:number;questions:Q[];duration:number;endsAt:number};
 
 const KEY='lugha_quiz_v1';
 const INSTITUTION='Darul Arqam';
-const MAX_WARNINGS=1;
+const MAX_WARNINGS=2;
+const SNAP_EVERY_MS=30000;
+const CHECK_EVERY_MS=3000;
+const MP='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const MODEL='https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite';
 const CATEGORIES=[
  {name:'Sub Junior',field:'sub_junior_info',key:'sub_junior',dm:15,dq:20},
  {name:'Junior',field:'junior_info',key:'junior',dm:20,dq:25},
@@ -28,10 +32,21 @@ function shuffle<T>(a:T[]):T[]{
  return b;
 }
 
-// Fullscreen API support (not available on iPhone Safari)
-const fsOk=()=>typeof document!=='undefined'&&!!document.documentElement.requestFullscreen;
-const enterFs=()=>{try{document.documentElement.requestFullscreen?.().catch(()=>{});}catch{}};
-const exitFs=()=>{try{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});}catch{}};
+// In-browser face detector (loaded from CDN). If it fails, photos still work.
+async function loadDetector():Promise<any>{
+ try{
+  const url=`${MP}/vision_bundle.mjs`;
+  const vision:any=await import(/* webpackIgnore: true */ url);
+  const files=await vision.FilesetResolver.forVisionTasks(`${MP}/wasm`);
+  return await vision.FaceDetector.createFromOptions(files,{
+   baseOptions:{modelAssetPath:MODEL},
+   runningMode:'VIDEO',
+   minDetectionConfidence:0.5
+  });
+ }catch{
+  return null;
+ }
+}
 
 export default function Home(){
  const [settings,setSettings]=useState<any>({title:'LUGHA QUEST 2026',subtitle:'Arabic Language Day Competition',status:'Draft',accent_color:'#d7a84b'});
@@ -45,8 +60,19 @@ export default function Home(){
  const [ready,setReady]=useState(false);
  const [warns,setWarns]=useState(0);
  const [showWarn,setShowWarn]=useState(false);
- const [isFs,setIsFs]=useState(true);
- const lastWarn=useRef(0);
+ const [consent,setConsent]=useState(false);
+ const [camOn,setCamOn]=useState(false);
+ const [camMsg,setCamMsg]=useState('');
+ const [faceNote,setFaceNote]=useState('');
+
+ const videoRef=useRef<HTMLVideoElement|null>(null);
+ const streamRef=useRef<MediaStream|null>(null);
+ const detRef=useRef<any>(null);
+ const quizRef=useRef<Quiz|null>(null);
+ const lastFlagAt=useRef<Record<string,number>>({});
+ const hiddenRef=useRef(false);
+ quizRef.current=quiz;
+ const camRequired=!!settings.require_camera;
 
  useEffect(()=>{
   fetch('/api/public/settings',{cache:'no-store'}).then(r=>r.json()).then(setSettings).catch(()=>{});
@@ -93,7 +119,7 @@ export default function Home(){
    const raw=sessionStorage.getItem(KEY);
    if(raw){
     const s=JSON.parse(raw);
-    if(s.done){setDone({ok:true});setQuiz(s.quiz);setWarns(s.warns||0);}
+    if(s.done){setDone({ok:true});setQuiz(s.quiz);}
     else if(s.quiz&&s.quiz.endsAt>Date.now()){
      setQuiz(s.quiz);
      setAnswers(s.answers||{});
@@ -130,53 +156,23 @@ export default function Home(){
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[left,quiz,ready]);
 
- // Anti-cheat: tab switch, window blur, fullscreen exit, blocked shortcuts
+ // Anti-cheat: leaving the page/tab
  useEffect(()=>{
   if(!quiz||done||!ready)return;
-  const warn=()=>{
-   const n=Date.now();
-   // visibilitychange + blur both fire on one tab switch: count it once
-   if(n-lastWarn.current<1500)return;
-   lastWarn.current=n;
-   setWarns(w=>w+1);
-   setShowWarn(true);
-  };
-  const onVis=()=>{if(document.hidden)warn();};
-  const onBlur=()=>warn();
-  const onFs=()=>{
-   const fs=!!document.fullscreenElement;
-   setIsFs(fs);
-   if(!fs&&fsOk())warn();
-  };
-  const onKey=(e:KeyboardEvent)=>{
-   const k=e.key.toLowerCase();
-   const ctrl=e.ctrlKey||e.metaKey;
-   if(
-    e.key==='F12'||
-    (ctrl&&e.shiftKey&&['i','j','c'].includes(k))||
-    (ctrl&&['c','v','x','u','p','s','a'].includes(k))
-   ){e.preventDefault();e.stopPropagation();}
-  };
-  const onKeyUp=(e:KeyboardEvent)=>{
-   if(e.key==='PrintScreen'){
-    try{navigator.clipboard.writeText('');}catch{}
+  const onVis=()=>{
+   if(document.hidden){
+    hiddenRef.current=true;
+    setWarns(w=>w+1);
+    setShowWarn(true);
+   }else if(hiddenRef.current){
+    hiddenRef.current=false;
+    if(camRequired)snap('left_page');
    }
   };
-  setIsFs(!!document.fullscreenElement||!fsOk());
   document.addEventListener('visibilitychange',onVis);
-  window.addEventListener('blur',onBlur);
-  document.addEventListener('fullscreenchange',onFs);
-  window.addEventListener('keydown',onKey,true);
-  window.addEventListener('keyup',onKeyUp);
-  return()=>{
-   document.removeEventListener('visibilitychange',onVis);
-   window.removeEventListener('blur',onBlur);
-   document.removeEventListener('fullscreenchange',onFs);
-   window.removeEventListener('keydown',onKey,true);
-   window.removeEventListener('keyup',onKeyUp);
-  };
+  return()=>document.removeEventListener('visibilitychange',onVis);
  // eslint-disable-next-line react-hooks/exhaustive-deps
- },[quiz,done,ready]);
+ },[quiz,done,ready,camRequired]);
 
  // Auto-submit after too many warnings
  useEffect(()=>{
@@ -184,22 +180,112 @@ export default function Home(){
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[warns]);
 
- // Retry submit automatically if time is up / auto-submit triggered but submit failed (no internet)
+ // Attach the camera stream to the preview video
  useEffect(()=>{
-  if(!quiz||done||!ready)return;
-  if(left>0&&warns<MAX_WARNINGS)return;
-  const t=setInterval(()=>{
-   if(navigator.onLine)submit();
-  },4000);
-  return()=>clearInterval(t);
+  const v=videoRef.current;
+  if(v&&streamRef.current&&camOn){
+   v.srcObject=streamRef.current;
+   v.play().catch(()=>{});
+  }
+ },[camOn,quiz,done]);
+
+ // Periodic photo
+ useEffect(()=>{
+  if(!quiz||done||!camRequired||!camOn)return;
+  const first=setTimeout(()=>snap(),3000);
+  const t=setInterval(()=>snap(),SNAP_EVERY_MS);
+  return()=>{clearTimeout(first);clearInterval(t);};
  // eslint-disable-next-line react-hooks/exhaustive-deps
- },[quiz,done,ready,left,warns,busy,answers]);
+ },[quiz?.participantId,done,camRequired,camOn]);
+
+ // Face check (no face / more than one face)
+ useEffect(()=>{
+  if(!quiz||done||!camRequired||!camOn)return;
+  let stop=false;
+  let miss=0;
+  let multi=0;
+  let timer:any=null;
+  (async()=>{
+   if(!detRef.current)detRef.current=await loadDetector();
+   if(stop||!detRef.current)return;
+   timer=setInterval(()=>{
+    const v=videoRef.current;
+    if(!v||v.readyState<2||document.hidden)return;
+    try{
+     const n=detRef.current.detectForVideo(v,performance.now()).detections.length;
+     miss=n===0?miss+1:0;
+     multi=n>1?multi+1:0;
+     if(miss>=3){setFaceNote('We cannot see your face. Please sit in front of the camera.');snap('no_face');}
+     else if(multi>=2){setFaceNote('More than one person is visible.');snap('multiple_faces');}
+     else setFaceNote('');
+    }catch{}
+   },CHECK_EVERY_MS);
+  })();
+  return()=>{stop=true;if(timer)clearInterval(timer);};
+ // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[quiz?.participantId,done,camRequired,camOn]);
+
+ async function openCamera():Promise<boolean>{
+  try{
+   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('no camera');
+   const st=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:480},facingMode:'user'},audio:false});
+   if(streamRef.current)streamRef.current.getTracks().forEach(t=>t.stop());
+   streamRef.current=st;
+   st.getVideoTracks()[0].addEventListener('ended',()=>{setCamOn(false);snap('camera_off');});
+   setCamOn(true);
+   setCamMsg('');
+   return true;
+  }catch{
+   setCamOn(false);
+   setCamMsg('Camera access is required. Please allow the camera in your browser and try again.');
+   return false;
+  }
+ }
+
+ function stopCamera(){
+  if(streamRef.current)streamRef.current.getTracks().forEach(t=>t.stop());
+  streamRef.current=null;
+  setCamOn(false);
+ }
+
+ async function snap(flag?:string){
+  const qz=quizRef.current;
+  if(!qz)return;
+  try{
+   if(flag){
+    const now=Date.now();
+    if(now-(lastFlagAt.current[flag]||0)<20000)return;
+    lastFlagAt.current[flag]=now;
+   }
+   const v=videoRef.current;
+   const c=document.createElement('canvas');
+   c.width=240;
+   c.height=180;
+   const ctx=c.getContext('2d');
+   if(!ctx)return;
+   if(v&&v.videoWidth)ctx.drawImage(v,0,0,c.width,c.height);
+   else{ctx.fillStyle='#000';ctx.fillRect(0,0,c.width,c.height);}
+   const image=c.toDataURL('image/jpeg',0.5);
+   await fetch('/api/quiz/snapshot',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({participantId:qz.participantId,image,flag:flag||null})
+   });
+  }catch{}
+ }
 
  async function start(){
-  enterFs(); // must run directly inside the click for the browser to allow it
-  setBusy(true);
   setMsg('');
+  if(camRequired&&!consent){
+   setMsg('Please tick the camera consent box to continue.');
+   return;
+  }
+  setBusy(true);
   try{
+   if(camRequired){
+    const ok=await openCamera();
+    if(!ok)throw new Error('Camera access is required to join this competition. Please allow the camera and try again.');
+   }
    const r=await fetch('/api/participant/start',{
     method:'POST',
     headers:{'Content-Type':'application/json'},
@@ -213,13 +299,12 @@ export default function Home(){
     const map=shuffle<number>(q.options.map((_:string,i:number)=>i));
     return {...q,options:map.map((i:number)=>q.options[i]),map};
    });
-   lastWarn.current=Date.now();
    setQuiz({...d,questions:qs,endsAt});
    setLeft(d.duration*60);
    setAnswers({});
    setWarns(0);
   }catch(e){
-   exitFs();
+   stopCamera();
    setMsg(e instanceof Error?e.message:'Unable to start');
   }finally{
    setBusy(false);
@@ -235,7 +320,6 @@ export default function Home(){
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({
      participantId:quiz.participantId,
-     warnings:warns,
      answers:quiz.questions.map(q=>{
       const a=answers[q.id];
       return {
@@ -249,12 +333,9 @@ export default function Home(){
    if(!r.ok)throw new Error(d.error);
    setDone({ok:true});
    setShowWarn(false);
-   setMsg('');
-   exitFs();
+   stopCamera();
   }catch(e){
-   if(typeof navigator!=='undefined'&&!navigator.onLine)
-    setMsg('No internet. Your answers are saved and will be submitted when you are back online.');
-   else setMsg(e instanceof Error?e.message:'Submit failed');
+   setMsg(e instanceof Error?e.message:'Submit failed');
   }finally{
    setBusy(false);
   }
@@ -329,12 +410,17 @@ export default function Home(){
      </div>
     </div>
 
+    {camRequired&&<label style={{display:'flex',gap:10,alignItems:'flex-start',marginTop:18}}>
+     <input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} style={{width:'auto',marginTop:4}}/>
+     <span className="small">I agree to keep my camera on during the quiz. Photos are taken at intervals and are seen only by the organizers to check fairness.</span>
+    </label>}
+
     {msg&&<p className="notice">{msg}</p>}
     <div className="space"/>
     <button onClick={start} disabled={busy}>
      {busy?'Please wait…':(settings.start_button_text||'Start Competition →')}
     </button>
-    <p className="small">{settings.instruction_text||'By starting, you agree to complete the quiz independently. Do not close this page or leave fullscreen during the competition.'}</p>
+    <p className="small">{settings.instruction_text||'By starting, you agree to complete the quiz independently. Do not close this page during the competition.'}</p>
    </section>
 
   </>:done?
@@ -342,7 +428,7 @@ export default function Home(){
     {settings.completion_badge&&<div className="pill">{settings.completion_badge}</div>}
     <h1>{settings.completion_heading||'Well done!'}</h1>
     {settings.completion_message&&<p className="muted">{settings.completion_message}</p>}
-    {warns>=MAX_WARNINGS&&<p className="notice">Your quiz was submitted automatically because you left the competition page.</p>}
+    {warns>=MAX_WARNINGS&&<p className="notice">Your quiz was submitted automatically because you left the page.</p>}
    </section>
 
   :<section className="panel" style={{marginTop:30,userSelect:'none',WebkitUserSelect:'none'}}
@@ -358,8 +444,6 @@ export default function Home(){
    </div>
 
    <p className="muted">{settings.quiz_instruction||'Answer all questions. Your submission will be recorded when the timer ends.'}</p>
-
-   {fsOk()&&!isFs&&<p className="notice">Fullscreen is required. <button onClick={enterFs}>Enter fullscreen</button></p>}
 
    {quiz.questions.map((q,i)=>
     <div className="q" key={q.id}>
@@ -382,13 +466,31 @@ export default function Home(){
    </button>
   </section>}
 
-  {showWarn&&quiz&&!done&&warns<MAX_WARNINGS&&
-   <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.85)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:999,padding:20}}>
+  {quiz&&!done&&camRequired&&camOn&&
+   <div style={{position:'fixed',right:12,bottom:12,zIndex:50,width:136,background:'rgba(0,0,0,.65)',borderRadius:10,padding:6,textAlign:'center',fontSize:11}}>
+    <video ref={videoRef} autoPlay muted playsInline style={{width:'100%',borderRadius:6,transform:'scaleX(-1)'}}/>
+    <div>● Camera on</div>
+    {faceNote&&<div style={{color:'#ffb74d',marginTop:4}}>{faceNote}</div>}
+   </div>}
+
+  {quiz&&!done&&ready&&camRequired&&!camOn&&
+   <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.85)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:998,padding:20}}>
     <div className="panel" style={{maxWidth:420,textAlign:'center'}}>
-     <h2 style={{color:'#ff7777'}}>Warning {warns} of {MAX_WARNINGS}</h2>
-     <p>You left the competition page or exited fullscreen. This is not allowed. After {MAX_WARNINGS} warnings your quiz will be submitted automatically.</p>
+     <h2>Camera required</h2>
+     <p>Please turn on your camera to continue the competition. Your timer is still running.</p>
+     {camMsg&&<p className="notice">{camMsg}</p>}
      <div className="space"/>
-     <button onClick={()=>{setShowWarn(false);enterFs();}}>Return to fullscreen and continue</button>
+     <button onClick={()=>openCamera()}>Turn on camera</button>
+    </div>
+   </div>}
+
+  {showWarn&&quiz&&!done&&warns<MAX_WARNINGS&&
+   <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.75)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:999,padding:20}}>
+    <div className="panel" style={{maxWidth:420,textAlign:'center'}}>
+     <h2 style={{color:'#ff7777'}}>Final warning</h2>
+     <p>You left the competition page. This is not allowed. If you leave the page again, your quiz will be submitted automatically.</p>
+     <div className="space"/>
+     <button onClick={()=>setShowWarn(false)}>I understand, continue</button>
     </div>
    </div>}
 

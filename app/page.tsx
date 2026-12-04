@@ -487,7 +487,7 @@ export default function Home(){
   {showWarn&&quiz&&!done&&warns<MAX_WARNINGS&&
    <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.75)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:999,padding:20}}>
     <div className="panel" style={{maxWidth:420,textAlign:'center'}}>
-     <h2 style={{color:'#ff7777'}}>Final warning</h2>
+     <h2 style={{color:'#ff7777'}}>Warning</h2>
      <p>You left the competition page. This is not allowed. If you leave the page again, your quiz will be submitted automatically.</p>
      <div className="space"/>
      <button onClick={()=>setShowWarn(false)}>I understand, continue</button>

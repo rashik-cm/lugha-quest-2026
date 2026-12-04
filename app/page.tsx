@@ -6,6 +6,11 @@ type Quiz={participantId:number;questions:Q[];duration:number;endsAt:number};
 
 const KEY='lugha_quiz_v1';
 const INSTITUTION='Darul Arqam';
+const CATEGORIES=[
+ {name:'Sub Junior',field:'sub_junior_info',fallback:'15 minutes · 20 questions'},
+ {name:'Junior',field:'junior_info',fallback:'20 minutes · 25 questions'},
+ {name:'Senior',field:'senior_info',fallback:'25 minutes · 30 questions'}
+];
 
 export default function Home(){
  const [settings,setSettings]=useState<any>({title:'LUGHA QUEST 2026',subtitle:'Arabic Language Day Competition',status:'Draft',accent_color:'#d7a84b'});
@@ -155,9 +160,9 @@ export default function Home(){
    <div className="brand">
     {settings.logo_url
      ?<img src={settings.logo_url} alt="logo" style={{height:36}}/>
-     :'✦ LUGHA QUEST 2026'}
+     :(settings.brand_text||'✦ LUGHA QUEST 2026')}
    </div>
-   <a href="/admin" className="small">Admin Login ↗</a>
+   <a href="/admin" className="small">{settings.admin_link_text||'Admin Login ↗'}</a>
   </header>
 
   {!quiz?<>
@@ -172,13 +177,13 @@ export default function Home(){
     <p className="muted">{settings.category_description||'Select the category that applies to you, then enter your participant details.'}</p>
 
     <div className="grid">
-     {['Sub Junior','Junior','Senior'].map((c,i)=>
-      <button key={c} className="category"
-       onClick={()=>setForm({...form,category:c})}
-       style={{outline:form.category===c?`2px solid ${settings.accent_color}`:'none'}}>
+     {CATEGORIES.map((c,i)=>
+      <button key={c.name} className="category"
+       onClick={()=>setForm({...form,category:c.name})}
+       style={{outline:form.category===c.name?`2px solid ${settings.accent_color}`:'none'}}>
        <div className="small">CATEGORY 0{i+1}</div>
-       <h2>{c}</h2>
-       <div className="muted">{[15,20,25][i]} minutes · {[20,25,30][i]} questions</div>
+       <h2>{c.name}</h2>
+       <div className="muted">{settings[c.field]||c.fallback}</div>
       </button>
      )}
     </div>
@@ -188,7 +193,7 @@ export default function Home(){
       <label>{settings.participant_name_label||'Participant name'}</label>
       <input value={form.name}
        onChange={e=>setForm({...form,name:e.target.value})}
-       placeholder="Enter your full name"/>
+       placeholder={settings.name_placeholder||'Enter your full name'}/>
      </div>
      <div>
       <label>{settings.institution_label||'College / Institution'}</label>
@@ -198,7 +203,7 @@ export default function Home(){
       <label>{settings.competition_code_label||'Competition code'}</label>
       <input value={form.competition_code}
        onChange={e=>setForm({...form,competition_code:e.target.value})}
-       placeholder="Ask your coordinator"/>
+       placeholder={settings.code_placeholder||'Ask your coordinator'}/>
      </div>
     </div>
 
@@ -226,7 +231,7 @@ export default function Home(){
     <h2 style={{color:left<60?'#ff7777':'var(--accent)'}}>{fmt(left)}</h2>
    </div>
 
-   <p className="muted">Answer all questions. Your submission will be recorded when the timer ends.</p>
+   <p className="muted">{settings.quiz_instruction||'Answer all questions. Your submission will be recorded when the timer ends.'}</p>
 
    {quiz.questions.map((q,i)=>
     <div className="q" key={q.id}>

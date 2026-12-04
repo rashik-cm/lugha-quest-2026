@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
+import {upload} from '@vercel/blob/client';
 
 type Q={id:number;question:string;options:string[];map?:number[]};
 type Quiz={participantId:number;questions:Q[];duration:number;endsAt:number};
@@ -9,8 +10,10 @@ const INSTITUTION='Darul Arqam';
 const MAX_WARNINGS=1;
 const DEDUPE_MS=1500;
 const BLUR_WAIT_MS=300;
-const SNAP_EVERY_MS=30000;
 const CHECK_EVERY_MS=3000;
+const SEG_MS=5*60*1000;       // oro segment 5 minute
+const VIDEO_BPS=250_000;      // ~20 min ≈ 35 MB
+const UPLOAD_WAIT_MS=20000;   // submit-inu munpu upload-inu kaathirikkunna max samayam
 const MP='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const MODEL='https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite';
 const CATEGORIES=[
@@ -24,6 +27,25 @@ const AR=/[\u0600-\u06FF\u0750-\u077F]/;
 const arStyle=(s:string):any=>AR.test(s)
  ?{direction:'rtl',textAlign:'right',fontFamily:"'Noto Naskh Arabic','Amiri',serif",fontSize:'1.2em',lineHeight:1.9}
  :{};
+
+const pickMime=()=>{
+ if(typeof MediaRecorder==='undefined')return '';
+ return ['video/webm;codecs=vp8','video/webm','video/mp4'].find(m=>MediaRecorder.isTypeSupported(m))||'';
+};
+
+async function uploadSeg(blob:Blob,pid:number){
+ if(blob.size<1000)return;
+ const ext=blob.type==='video/mp4'?'mp4':'webm';
+ const path=`videos/${pid}/${Date.now()}.${ext}`;
+ for(let t=0;t<3;t++){
+  try{
+   await upload(path,blob,{access:'private',handleUploadUrl:'/api/quiz/video/upload',clientPayload:String(pid)});
+   return;
+  }catch{
+   await new Promise(r=>setTimeout(r,2000*(t+1)));
+  }
+ }
+}
 
 function shuffle<T>(a:T[]):T[]{
  const b=[...a];
@@ -107,6 +129,10 @@ export default function Home(){
  const lastFlagAt=useRef<Record<string,number>>({});
  const hiddenRef=useRef(false);
  const noCamRef=useRef(false);
+ const recRef=useRef<MediaRecorder|null>(null);
+ const segTimerRef=useRef<any>(null);
+ const recOnRef=useRef(false);
+ const pendingRef=useRef<Set<Promise<void>>>(new Set());
  quizRef.current=quiz;
  doneRef.current=!!done;
  readyRef.current=ready;
@@ -297,12 +323,12 @@ export default function Home(){
   }
  },[camOn,quiz,done]);
 
- // Periodic photo
+ // Record the quiz in segments while the camera is on
  useEffect(()=>{
   if(!quiz||done||!camRequired||!camOn)return;
-  const first=setTimeout(()=>snap(),3000);
-  const t=setInterval(()=>snap(),SNAP_EVERY_MS);
-  return()=>{clearTimeout(first);clearInterval(t);};
+  recOnRef.current=true;
+  startSegment(quiz.participantId);
+  return()=>{stopRecording();};
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[quiz?.participantId,done,camRequired,camOn]);
 
@@ -342,7 +368,7 @@ export default function Home(){
  async function openCamera():Promise<'ok'|'missing'|'denied'>{
   try{
    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('no camera');
-   const st=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:480},facingMode:'user'},audio:false});
+   const st=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:320},height:{ideal:240},frameRate:{ideal:10,max:15},facingMode:'user'},audio:false});
    if(streamRef.current)streamRef.current.getTracks().forEach(t=>t.stop());
    streamRef.current=st;
    st.getVideoTracks()[0].addEventListener('ended',()=>{setCamOn(false);snap('camera_off');});
@@ -363,6 +389,51 @@ export default function Home(){
   if(streamRef.current)streamRef.current.getTracks().forEach(t=>t.stop());
   streamRef.current=null;
   setCamOn(false);
+ }
+
+ function startSegment(pid:number){
+  const st=streamRef.current;
+  if(!st||!recOnRef.current||typeof MediaRecorder==='undefined')return;
+  const mime=pickMime();
+  let rec:MediaRecorder;
+  try{
+   rec=new MediaRecorder(st,{...(mime?{mimeType:mime}:{}),videoBitsPerSecond:VIDEO_BPS});
+  }catch{return;}
+  const chunks:Blob[]=[];
+  rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
+  rec.onstop=()=>{
+   if(segTimerRef.current){clearTimeout(segTimerRef.current);segTimerRef.current=null;}
+   const type=(rec.mimeType||mime).includes('mp4')?'video/mp4':'video/webm';
+   const p:Promise<void>=uploadSeg(new Blob(chunks,{type}),pid).finally(()=>{pendingRef.current.delete(p);});
+   pendingRef.current.add(p);
+   if(recRef.current===rec)recRef.current=null;
+   if(recOnRef.current&&!doneRef.current&&streamRef.current===st&&st.active)startSegment(pid);
+  };
+  recRef.current=rec;
+  rec.start(10000);
+  segTimerRef.current=setTimeout(()=>{if(rec.state!=='inactive')rec.stop();},SEG_MS);
+ }
+
+ function stopRecording(){
+  recOnRef.current=false;
+  const r=recRef.current;
+  if(r&&r.state!=='inactive'){try{r.stop();}catch{}}
+ }
+
+ async function finishRecording(){
+  recOnRef.current=false;
+  const r=recRef.current;
+  if(r&&r.state!=='inactive'){
+   await new Promise<void>(res=>{
+    const old=r.onstop as any;
+    r.onstop=(ev:any)=>{if(old)old.call(r,ev);res();};
+    try{r.stop();}catch{res();}
+   });
+  }
+  await Promise.race([
+   Promise.all(Array.from(pendingRef.current)),
+   new Promise<void>(res=>setTimeout(res,UPLOAD_WAIT_MS))
+  ]);
  }
 
  async function snap(flag?:string){
@@ -460,6 +531,7 @@ export default function Home(){
    });
    const d=await r.json();
    if(!r.ok)throw new Error(d.error);
+   await finishRecording();
    doneRef.current=true;
    setDone({ok:true});
    setShowWarn(false);

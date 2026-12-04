@@ -60,6 +60,7 @@ export async function POST(req: Request) {
         senior_minutes = ${toInt(s.senior_minutes)},
         senior_questions = ${toInt(s.senior_questions)},
         show_leaderboard = ${!!s.show_leaderboard},
+        require_camera = ${!!s.require_camera},
         status = ${s.status},
         updated_at = NOW()
       WHERE id = 1`;

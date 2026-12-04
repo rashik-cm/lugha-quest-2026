@@ -9,7 +9,7 @@ const TIMING:{label:string;key:string;dm:number;dq:number}[]=[
  {label:'Junior',key:'junior',dm:20,dq:25},
  {label:'Senior',key:'senior',dm:25,dq:30}
 ];
-const FLAG_LABEL:Record<string,string>={no_face:'No face visible',multiple_faces:'More than one person',left_page:'Left the page',camera_off:'Camera turned off'};
+const FLAG_LABEL:Record<string,string>={no_face:'No face visible',multiple_faces:'More than one person',left_page:'Left the page',camera_off:'Camera turned off',no_camera:'No camera on this device'};
 
 export default function Admin(){const [logged,setLogged]=useState(false),[password,setPassword]=useState(''),[data,setData]=useState<any>(null),[error,setError]=useState(''),[tab,setTab]=useState('Results'),[filter,setFilter]=useState('All');const [q,setQ]=useState<any>({category:'Sub Junior',question:'',options:['','','',''],answer:0});const [editing,setEditing]=useState<number|null>(null);
  const [snapSummary,setSnapSummary]=useState<Record<number,{total:number;flagged:number}>>({});const [viewer,setViewer]=useState<any>(null);

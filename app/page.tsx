@@ -6,7 +6,7 @@ type Quiz={participantId:number;questions:Q[];duration:number;endsAt:number};
 
 const KEY='lugha_quiz_v1';
 const INSTITUTION='Darul Arqam';
-const MAX_WARNINGS=3;
+const MAX_WARNINGS=1;
 const CATEGORIES=[
  {name:'Sub Junior',field:'sub_junior_info',key:'sub_junior',dm:15,dq:20},
  {name:'Junior',field:'junior_info',key:'junior',dm:20,dq:25},

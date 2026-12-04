@@ -8,6 +8,7 @@ const KEY='lugha_quiz_v1';
 const INSTITUTION='Darul Arqam';
 const MAX_WARNINGS=1;
 const DEDUPE_MS=1500;
+const BLUR_WAIT_MS=300;
 const SNAP_EVERY_MS=30000;
 const CHECK_EVERY_MS=3000;
 const MP='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
@@ -250,6 +251,36 @@ export default function Home(){
   return()=>document.removeEventListener('visibilitychange',onVis);
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[quiz,done,ready,camRequired]);
+
+ // Anti-cheat: desktop switch / Alt+Tab / window change.
+ // The window loses focus but the page is NOT hidden -> submit immediately.
+ // (A normal tab switch also blurs, but then document.hidden is true and the
+ // visibilitychange handler above deals with it.)
+ useEffect(()=>{
+  if(!quiz||done||!ready)return;
+  let timer:any=null;
+  const onBlur=()=>{
+   if(timer)clearTimeout(timer);
+   timer=setTimeout(()=>{
+    timer=null;
+    if(doneRef.current||document.hidden)return;
+    if(document.hasFocus())return;
+    hiddenRef.current=true; // so a photo is taken when they come back
+    lastViolRef.current=Date.now();
+    setWarns(MAX_WARNINGS); // triggers the auto-submit effect below
+   },BLUR_WAIT_MS);
+  };
+  const onFocus=()=>{
+   if(timer){clearTimeout(timer);timer=null;}
+  };
+  window.addEventListener('blur',onBlur);
+  window.addEventListener('focus',onFocus);
+  return()=>{
+   window.removeEventListener('blur',onBlur);
+   window.removeEventListener('focus',onFocus);
+   if(timer)clearTimeout(timer);
+  };
+ },[quiz,done,ready]);
 
  // Auto-submit after too many violations
  useEffect(()=>{

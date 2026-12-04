@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useEffect,useState,useRef} from 'react';
 
 type Q={id:number;question:string;options:string[];map?:number[]};
 type Quiz={participantId:number;questions:Q[];duration:number;endsAt:number};
@@ -28,6 +28,11 @@ function shuffle<T>(a:T[]):T[]{
  return b;
 }
 
+// Fullscreen API support (not available on iPhone Safari)
+const fsOk=()=>typeof document!=='undefined'&&!!document.documentElement.requestFullscreen;
+const enterFs=()=>{try{document.documentElement.requestFullscreen?.().catch(()=>{});}catch{}};
+const exitFs=()=>{try{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});}catch{}};
+
 export default function Home(){
  const [settings,setSettings]=useState<any>({title:'LUGHA QUEST 2026',subtitle:'Arabic Language Day Competition',status:'Draft',accent_color:'#d7a84b'});
  const [form,setForm]=useState({name:'',institution:INSTITUTION,category:'Sub Junior',competition_code:''});
@@ -40,6 +45,8 @@ export default function Home(){
  const [ready,setReady]=useState(false);
  const [warns,setWarns]=useState(0);
  const [showWarn,setShowWarn]=useState(false);
+ const [isFs,setIsFs]=useState(true);
+ const lastWarn=useRef(0);
 
  useEffect(()=>{
   fetch('/api/public/settings',{cache:'no-store'}).then(r=>r.json()).then(setSettings).catch(()=>{});
@@ -86,7 +93,7 @@ export default function Home(){
    const raw=sessionStorage.getItem(KEY);
    if(raw){
     const s=JSON.parse(raw);
-    if(s.done){setDone({ok:true});setQuiz(s.quiz);}
+    if(s.done){setDone({ok:true});setQuiz(s.quiz);setWarns(s.warns||0);}
     else if(s.quiz&&s.quiz.endsAt>Date.now()){
      setQuiz(s.quiz);
      setAnswers(s.answers||{});
@@ -123,17 +130,52 @@ export default function Home(){
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[left,quiz,ready]);
 
- // Anti-cheat: count every time the participant leaves the page/tab
+ // Anti-cheat: tab switch, window blur, fullscreen exit, blocked shortcuts
  useEffect(()=>{
   if(!quiz||done||!ready)return;
-  const onHide=()=>{
-   if(document.hidden){
-    setWarns(w=>w+1);
-    setShowWarn(true);
+  const warn=()=>{
+   const n=Date.now();
+   // visibilitychange + blur both fire on one tab switch: count it once
+   if(n-lastWarn.current<1500)return;
+   lastWarn.current=n;
+   setWarns(w=>w+1);
+   setShowWarn(true);
+  };
+  const onVis=()=>{if(document.hidden)warn();};
+  const onBlur=()=>warn();
+  const onFs=()=>{
+   const fs=!!document.fullscreenElement;
+   setIsFs(fs);
+   if(!fs&&fsOk())warn();
+  };
+  const onKey=(e:KeyboardEvent)=>{
+   const k=e.key.toLowerCase();
+   const ctrl=e.ctrlKey||e.metaKey;
+   if(
+    e.key==='F12'||
+    (ctrl&&e.shiftKey&&['i','j','c'].includes(k))||
+    (ctrl&&['c','v','x','u','p','s','a'].includes(k))
+   ){e.preventDefault();e.stopPropagation();}
+  };
+  const onKeyUp=(e:KeyboardEvent)=>{
+   if(e.key==='PrintScreen'){
+    try{navigator.clipboard.writeText('');}catch{}
    }
   };
-  document.addEventListener('visibilitychange',onHide);
-  return()=>document.removeEventListener('visibilitychange',onHide);
+  setIsFs(!!document.fullscreenElement||!fsOk());
+  document.addEventListener('visibilitychange',onVis);
+  window.addEventListener('blur',onBlur);
+  document.addEventListener('fullscreenchange',onFs);
+  window.addEventListener('keydown',onKey,true);
+  window.addEventListener('keyup',onKeyUp);
+  return()=>{
+   document.removeEventListener('visibilitychange',onVis);
+   window.removeEventListener('blur',onBlur);
+   document.removeEventListener('fullscreenchange',onFs);
+   window.removeEventListener('keydown',onKey,true);
+   window.removeEventListener('keyup',onKeyUp);
+  };
+ // eslint-disable-next-line react-hooks/exhaustive-deps
  },[quiz,done,ready]);
 
  // Auto-submit after too many warnings
@@ -142,7 +184,19 @@ export default function Home(){
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[warns]);
 
+ // Retry submit automatically if time is up / auto-submit triggered but submit failed (no internet)
+ useEffect(()=>{
+  if(!quiz||done||!ready)return;
+  if(left>0&&warns<MAX_WARNINGS)return;
+  const t=setInterval(()=>{
+   if(navigator.onLine)submit();
+  },4000);
+  return()=>clearInterval(t);
+ // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[quiz,done,ready,left,warns,busy,answers]);
+
  async function start(){
+  enterFs(); // must run directly inside the click for the browser to allow it
   setBusy(true);
   setMsg('');
   try{
@@ -159,11 +213,13 @@ export default function Home(){
     const map=shuffle<number>(q.options.map((_:string,i:number)=>i));
     return {...q,options:map.map((i:number)=>q.options[i]),map};
    });
+   lastWarn.current=Date.now();
    setQuiz({...d,questions:qs,endsAt});
    setLeft(d.duration*60);
    setAnswers({});
    setWarns(0);
   }catch(e){
+   exitFs();
    setMsg(e instanceof Error?e.message:'Unable to start');
   }finally{
    setBusy(false);
@@ -179,6 +235,7 @@ export default function Home(){
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({
      participantId:quiz.participantId,
+     warnings:warns,
      answers:quiz.questions.map(q=>{
       const a=answers[q.id];
       return {
@@ -192,8 +249,12 @@ export default function Home(){
    if(!r.ok)throw new Error(d.error);
    setDone({ok:true});
    setShowWarn(false);
+   setMsg('');
+   exitFs();
   }catch(e){
-   setMsg(e instanceof Error?e.message:'Submit failed');
+   if(typeof navigator!=='undefined'&&!navigator.onLine)
+    setMsg('No internet. Your answers are saved and will be submitted when you are back online.');
+   else setMsg(e instanceof Error?e.message:'Submit failed');
   }finally{
    setBusy(false);
   }
@@ -273,7 +334,7 @@ export default function Home(){
     <button onClick={start} disabled={busy}>
      {busy?'Please wait…':(settings.start_button_text||'Start Competition →')}
     </button>
-    <p className="small">{settings.instruction_text||'By starting, you agree to complete the quiz independently. Do not close this page during the competition.'}</p>
+    <p className="small">{settings.instruction_text||'By starting, you agree to complete the quiz independently. Do not close this page or leave fullscreen during the competition.'}</p>
    </section>
 
   </>:done?
@@ -281,7 +342,7 @@ export default function Home(){
     {settings.completion_badge&&<div className="pill">{settings.completion_badge}</div>}
     <h1>{settings.completion_heading||'Well done!'}</h1>
     {settings.completion_message&&<p className="muted">{settings.completion_message}</p>}
-    {warns>=MAX_WARNINGS&&<p className="notice">Your quiz was submitted automatically because you left the page too many times.</p>}
+    {warns>=MAX_WARNINGS&&<p className="notice">Your quiz was submitted automatically because you left the competition page.</p>}
    </section>
 
   :<section className="panel" style={{marginTop:30,userSelect:'none',WebkitUserSelect:'none'}}
@@ -297,6 +358,8 @@ export default function Home(){
    </div>
 
    <p className="muted">{settings.quiz_instruction||'Answer all questions. Your submission will be recorded when the timer ends.'}</p>
+
+   {fsOk()&&!isFs&&<p className="notice">Fullscreen is required. <button onClick={enterFs}>Enter fullscreen</button></p>}
 
    {quiz.questions.map((q,i)=>
     <div className="q" key={q.id}>
@@ -320,12 +383,12 @@ export default function Home(){
   </section>}
 
   {showWarn&&quiz&&!done&&warns<MAX_WARNINGS&&
-   <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.75)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:999,padding:20}}>
+   <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.85)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:999,padding:20}}>
     <div className="panel" style={{maxWidth:420,textAlign:'center'}}>
      <h2 style={{color:'#ff7777'}}>Warning {warns} of {MAX_WARNINGS}</h2>
-     <p>You left the competition page. This is not allowed. After {MAX_WARNINGS} warnings your quiz will be submitted automatically.</p>
+     <p>You left the competition page or exited fullscreen. This is not allowed. After {MAX_WARNINGS} warnings your quiz will be submitted automatically.</p>
      <div className="space"/>
-     <button onClick={()=>setShowWarn(false)}>I understand, continue</button>
+     <button onClick={()=>{setShowWarn(false);enterFs();}}>Return to fullscreen and continue</button>
     </div>
    </div>}
 

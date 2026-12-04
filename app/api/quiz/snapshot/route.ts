@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { sqlClient } from '@/lib/db';
 
-const FLAGS = ['no_face', 'multiple_faces', 'left_page', 'camera_off'];
+const FLAGS = ['no_face', 'multiple_faces', 'left_page', 'camera_off', 'no_camera'];
 
 export async function POST(req: Request) {
   try {

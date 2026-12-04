@@ -32,6 +32,32 @@ function shuffle<T>(a:T[]):T[]{
  return b;
 }
 
+// Fullscreen helpers
+const isFs=()=>typeof document!=='undefined'&&!!(document.fullscreenElement||(document as any).webkitFullscreenElement);
+const canFs=()=>typeof document!=='undefined'&&!!(document.documentElement.requestFullscreen||(document.documentElement as any).webkitRequestFullscreen);
+const enterFs=()=>{
+ try{
+  const el:any=document.documentElement;
+  const fn=el.requestFullscreen||el.webkitRequestFullscreen;
+  if(fn){
+   const p=fn.call(el);
+   if(p&&typeof p.catch==='function')p.catch(()=>{});
+  }
+ }catch{}
+};
+const exitFs=()=>{
+ try{
+  const d:any=document;
+  if(isFs()){
+   const fn=d.exitFullscreen||d.webkitExitFullscreen;
+   if(fn){
+    const p=fn.call(d);
+    if(p&&typeof p.catch==='function')p.catch(()=>{});
+   }
+  }
+ }catch{}
+};
+
 // In-browser face detector (loaded from CDN). If it fails, photos still work.
 async function loadDetector():Promise<any>{
  try{
@@ -66,6 +92,8 @@ export default function Home(){
  const [faceNote,setFaceNote]=useState('');
  const [noCam,setNoCam]=useState(false);
  const [noCamAsk,setNoCamAsk]=useState(false);
+ const [fsOk,setFsOk]=useState(false);
+ const [inFs,setInFs]=useState(false);
 
  const videoRef=useRef<HTMLVideoElement|null>(null);
  const streamRef=useRef<MediaStream|null>(null);
@@ -90,6 +118,32 @@ export default function Home(){
   l.href='https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;600&display=swap';
   document.head.appendChild(l);
  },[]);
+
+ // Fullscreen support + state tracking
+ useEffect(()=>{
+  setFsOk(canFs());
+  setInFs(isFs());
+  const onChange=()=>setInFs(isFs());
+  document.addEventListener('fullscreenchange',onChange);
+  document.addEventListener('webkitfullscreenchange',onChange);
+  return()=>{
+   document.removeEventListener('fullscreenchange',onChange);
+   document.removeEventListener('webkitfullscreenchange',onChange);
+  };
+ },[]);
+
+ // Press Enter to go back to fullscreen
+ useEffect(()=>{
+  if(!(quiz&&!done&&ready&&fsOk&&!inFs))return;
+  const onKey=(e:KeyboardEvent)=>{
+   if(e.key==='Enter'){
+    e.preventDefault();
+    enterFs();
+   }
+  };
+  window.addEventListener('keydown',onKey);
+  return()=>window.removeEventListener('keydown',onKey);
+ },[quiz,done,ready,fsOk,inFs]);
 
  // Apply background image / colours / font to the whole page
  useEffect(()=>{
@@ -292,11 +346,13 @@ export default function Home(){
    setMsg('Please tick the camera consent box to continue.');
    return;
   }
+  // Must be called right here (inside the click) so the browser allows fullscreen
+  if(canFs())enterFs();
   setBusy(true);
   try{
    if(camRequired&&!noCamRef.current){
     const res=await openCamera();
-    if(res==='missing')return;
+    if(res==='missing'){exitFs();return;}
     if(res==='denied')throw new Error('Camera access is required to join this competition. Please allow the camera and try again.');
    }
    const r=await fetch('/api/participant/start',{
@@ -318,6 +374,7 @@ export default function Home(){
    setWarns(0);
   }catch(e){
    stopCamera();
+   exitFs();
    setMsg(e instanceof Error?e.message:'Unable to start');
   }finally{
    setBusy(false);
@@ -354,6 +411,7 @@ export default function Home(){
    setDone({ok:true});
    setShowWarn(false);
    stopCamera();
+   exitFs();
   }catch(e){
    setMsg(e instanceof Error?e.message:'Submit failed');
   }finally{
@@ -496,6 +554,16 @@ export default function Home(){
     <video ref={videoRef} autoPlay muted playsInline style={{width:'100%',borderRadius:6,transform:'scaleX(-1)'}}/>
     <div>● Camera on</div>
     {faceNote&&<div style={{color:'#ffb74d',marginTop:4}}>{faceNote}</div>}
+   </div>}
+
+  {quiz&&!done&&ready&&fsOk&&!inFs&&
+   <div style={{position:'fixed',inset:0,background:'#05070d',display:'flex',alignItems:'center',justifyContent:'center',zIndex:997,padding:20}}>
+    <div className="panel" style={{maxWidth:420,textAlign:'center'}}>
+     <h2>Full screen required</h2>
+     <p>The competition must be taken in full screen. Press <strong>Enter</strong> or click the button to go back to full screen. Your timer is still running.</p>
+     <div className="space"/>
+     <button autoFocus onClick={enterFs}>Return to full screen (Enter)</button>
+    </div>
    </div>}
 
   {quiz&&!done&&ready&&camRequired&&!camOn&&!noCam&&

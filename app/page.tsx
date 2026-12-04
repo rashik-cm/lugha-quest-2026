@@ -7,6 +7,7 @@ type Quiz={participantId:number;questions:Q[];duration:number;endsAt:number};
 const KEY='lugha_quiz_v1';
 const INSTITUTION='Darul Arqam';
 const MAX_WARNINGS=1;
+const DEDUPE_MS=1500;
 const SNAP_EVERY_MS=30000;
 const CHECK_EVERY_MS=3000;
 const MP='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
@@ -99,11 +100,26 @@ export default function Home(){
  const streamRef=useRef<MediaStream|null>(null);
  const detRef=useRef<any>(null);
  const quizRef=useRef<Quiz|null>(null);
+ const doneRef=useRef(false);
+ const readyRef=useRef(false);
+ const lastViolRef=useRef(0);
  const lastFlagAt=useRef<Record<string,number>>({});
  const hiddenRef=useRef(false);
  const noCamRef=useRef(false);
  quizRef.current=quiz;
+ doneRef.current=!!done;
+ readyRef.current=ready;
  const camRequired=!!settings.require_camera;
+
+ // One violation (left the tab OR exited full screen). Returns true if it was counted.
+ // Leaving the tab can also exit full screen, so two events close together count once.
+ function violate():boolean{
+  const now=Date.now();
+  if(now-lastViolRef.current<DEDUPE_MS)return false;
+  lastViolRef.current=now;
+  setWarns(w=>w+1);
+  return true;
+ }
 
  useEffect(()=>{
   fetch('/api/public/settings',{cache:'no-store'}).then(r=>r.json()).then(setSettings).catch(()=>{});
@@ -119,17 +135,22 @@ export default function Home(){
   document.head.appendChild(l);
  },[]);
 
- // Fullscreen support + state tracking
+ // Fullscreen support + state tracking (leaving full screen during the quiz is a violation)
  useEffect(()=>{
   setFsOk(canFs());
   setInFs(isFs());
-  const onChange=()=>setInFs(isFs());
+  const onChange=()=>{
+   const now=isFs();
+   setInFs(now);
+   if(!now&&quizRef.current&&!doneRef.current&&readyRef.current)violate();
+  };
   document.addEventListener('fullscreenchange',onChange);
   document.addEventListener('webkitfullscreenchange',onChange);
   return()=>{
    document.removeEventListener('fullscreenchange',onChange);
    document.removeEventListener('webkitfullscreenchange',onChange);
   };
+ // eslint-disable-next-line react-hooks/exhaustive-deps
  },[]);
 
  // Press Enter to go back to fullscreen
@@ -219,8 +240,7 @@ export default function Home(){
   const onVis=()=>{
    if(document.hidden){
     hiddenRef.current=true;
-    setWarns(w=>w+1);
-    setShowWarn(true);
+    if(violate())setShowWarn(true);
    }else if(hiddenRef.current){
     hiddenRef.current=false;
     if(camRequired)snap('left_page');
@@ -231,7 +251,7 @@ export default function Home(){
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[quiz,done,ready,camRequired]);
 
- // Auto-submit after too many warnings
+ // Auto-submit after too many violations
  useEffect(()=>{
   if(quiz&&!done&&ready&&warns>=MAX_WARNINGS)submit();
  // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -368,6 +388,7 @@ export default function Home(){
     const map=shuffle<number>(q.options.map((_:string,i:number)=>i));
     return {...q,options:map.map((i:number)=>q.options[i]),map};
    });
+   lastViolRef.current=Date.now();
    setQuiz({...d,questions:qs,endsAt});
    setLeft(d.duration*60);
    setAnswers({});
@@ -408,6 +429,7 @@ export default function Home(){
    });
    const d=await r.json();
    if(!r.ok)throw new Error(d.error);
+   doneRef.current=true;
    setDone({ok:true});
    setShowWarn(false);
    stopCamera();
@@ -511,7 +533,7 @@ export default function Home(){
     {settings.completion_badge&&<div className="pill">{settings.completion_badge}</div>}
     <h1>{settings.completion_heading||'Well done!'}</h1>
     {settings.completion_message&&<p className="muted">{settings.completion_message}</p>}
-    {warns>=MAX_WARNINGS&&<p className="notice">Your quiz was submitted automatically because you left the page.</p>}
+    {warns>=MAX_WARNINGS&&<p className="notice">Your quiz was submitted automatically because you left the page or the full screen.</p>}
    </section>
 
   :<section className="panel" style={{marginTop:30,userSelect:'none',WebkitUserSelect:'none'}}
@@ -556,11 +578,14 @@ export default function Home(){
     {faceNote&&<div style={{color:'#ffb74d',marginTop:4}}>{faceNote}</div>}
    </div>}
 
-  {quiz&&!done&&ready&&fsOk&&!inFs&&
+  {quiz&&!done&&ready&&fsOk&&!inFs&&warns<MAX_WARNINGS&&
    <div style={{position:'fixed',inset:0,background:'#05070d',display:'flex',alignItems:'center',justifyContent:'center',zIndex:997,padding:20}}>
     <div className="panel" style={{maxWidth:420,textAlign:'center'}}>
-     <h2>Full screen required</h2>
-     <p>The competition must be taken in full screen. Press <strong>Enter</strong> or click the button to go back to full screen. Your timer is still running.</p>
+     <h2 style={warns>=1?{color:'#ff7777'}:undefined}>{warns>=1?'Warning':'Full screen required'}</h2>
+     {warns>=1
+      ?<p>You left full screen. This is not allowed. If you leave full screen or the page again, your quiz will be submitted automatically.</p>
+      :<p>The competition must be taken in full screen.</p>}
+     <p>Press <strong>Enter</strong> or click the button to go back to full screen. Your timer is still running.</p>
      <div className="space"/>
      <button autoFocus onClick={enterFs}>Return to full screen (Enter)</button>
     </div>
@@ -585,7 +610,7 @@ export default function Home(){
    <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.75)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:999,padding:20}}>
     <div className="panel" style={{maxWidth:420,textAlign:'center'}}>
      <h2 style={{color:'#ff7777'}}>Warning</h2>
-     <p>You left the competition page. This is not allowed. If you leave the page again, your quiz will be submitted automatically.</p>
+     <p>You left the competition page. This is not allowed. If you leave the page or full screen again, your quiz will be submitted automatically.</p>
      <div className="space"/>
      <button onClick={()=>setShowWarn(false)}>I understand, continue</button>
     </div>

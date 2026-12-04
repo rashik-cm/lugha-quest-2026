@@ -1,16 +1,32 @@
 'use client';
 import {useEffect,useState} from 'react';
 
-type Q={id:number;question:string;options:string[]};
+type Q={id:number;question:string;options:string[];map?:number[]};
 type Quiz={participantId:number;questions:Q[];duration:number;endsAt:number};
 
 const KEY='lugha_quiz_v1';
 const INSTITUTION='Darul Arqam';
+const MAX_WARNINGS=3;
 const CATEGORIES=[
  {name:'Sub Junior',field:'sub_junior_info',fallback:'15 minutes · 20 questions'},
  {name:'Junior',field:'junior_info',fallback:'20 minutes · 25 questions'},
  {name:'Senior',field:'senior_info',fallback:'25 minutes · 30 questions'}
 ];
+
+// Arabic detection -> right-to-left + Arabic font
+const AR=/[\u0600-\u06FF\u0750-\u077F]/;
+const arStyle=(s:string):any=>AR.test(s)
+ ?{direction:'rtl',textAlign:'right',fontFamily:"'Noto Naskh Arabic','Amiri',serif",fontSize:'1.2em',lineHeight:1.9}
+ :{};
+
+function shuffle<T>(a:T[]):T[]{
+ const b=[...a];
+ for(let i=b.length-1;i>0;i--){
+  const j=Math.floor(Math.random()*(i+1));
+  [b[i],b[j]]=[b[j],b[i]];
+ }
+ return b;
+}
 
 export default function Home(){
  const [settings,setSettings]=useState<any>({title:'LUGHA QUEST 2026',subtitle:'Arabic Language Day Competition',status:'Draft',accent_color:'#d7a84b'});
@@ -22,9 +38,21 @@ export default function Home(){
  const [msg,setMsg]=useState('');
  const [done,setDone]=useState<any>(null);
  const [ready,setReady]=useState(false);
+ const [warns,setWarns]=useState(0);
+ const [showWarn,setShowWarn]=useState(false);
 
  useEffect(()=>{
   fetch('/api/public/settings',{cache:'no-store'}).then(r=>r.json()).then(setSettings).catch(()=>{});
+ },[]);
+
+ // Load Arabic font
+ useEffect(()=>{
+  if(document.getElementById('ar-font'))return;
+  const l=document.createElement('link');
+  l.id='ar-font';
+  l.rel='stylesheet';
+  l.href='https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;600&display=swap';
+  document.head.appendChild(l);
  },[]);
 
  // Apply background image / colours / font to the whole page
@@ -62,6 +90,7 @@ export default function Home(){
     else if(s.quiz&&s.quiz.endsAt>Date.now()){
      setQuiz(s.quiz);
      setAnswers(s.answers||{});
+     setWarns(s.warns||0);
      setForm({...(s.form||form),institution:INSTITUTION});
      setLeft(Math.max(0,Math.floor((s.quiz.endsAt-Date.now())/1000)));
     }
@@ -75,9 +104,9 @@ export default function Home(){
  useEffect(()=>{
   if(!ready)return;
   try{
-   if(quiz)sessionStorage.setItem(KEY,JSON.stringify({quiz,answers,form,done:!!done}));
+   if(quiz)sessionStorage.setItem(KEY,JSON.stringify({quiz,answers,form,warns,done:!!done}));
   }catch{}
- },[quiz,answers,form,done,ready]);
+ },[quiz,answers,form,warns,done,ready]);
 
  useEffect(()=>{
   if(!quiz||done)return;
@@ -94,6 +123,25 @@ export default function Home(){
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[left,quiz,ready]);
 
+ // Anti-cheat: count every time the participant leaves the page/tab
+ useEffect(()=>{
+  if(!quiz||done||!ready)return;
+  const onHide=()=>{
+   if(document.hidden){
+    setWarns(w=>w+1);
+    setShowWarn(true);
+   }
+  };
+  document.addEventListener('visibilitychange',onHide);
+  return()=>document.removeEventListener('visibilitychange',onHide);
+ },[quiz,done,ready]);
+
+ // Auto-submit after too many warnings
+ useEffect(()=>{
+  if(quiz&&!done&&ready&&warns>=MAX_WARNINGS)submit();
+ // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[warns]);
+
  async function start(){
   setBusy(true);
   setMsg('');
@@ -106,9 +154,15 @@ export default function Home(){
    const d=await r.json();
    if(!r.ok)throw new Error(d.error);
    const endsAt=Date.now()+d.duration*60*1000;
-   setQuiz({...d,endsAt});
+   // Shuffle question order and option order (map = displayed -> original index)
+   const qs:Q[]=shuffle<Q>(d.questions).map((q:Q)=>{
+    const map=shuffle<number>(q.options.map((_:string,i:number)=>i));
+    return {...q,options:map.map((i:number)=>q.options[i]),map};
+   });
+   setQuiz({...d,questions:qs,endsAt});
    setLeft(d.duration*60);
    setAnswers({});
+   setWarns(0);
   }catch(e){
    setMsg(e instanceof Error?e.message:'Unable to start');
   }finally{
@@ -125,15 +179,19 @@ export default function Home(){
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({
      participantId:quiz.participantId,
-     answers:quiz.questions.map(q=>({
-      questionId:q.id,
-      answer:answers[q.id]??-1
-     }))
+     answers:quiz.questions.map(q=>{
+      const a=answers[q.id];
+      return {
+       questionId:q.id,
+       answer:a===undefined?-1:(q.map?q.map[a]:a)
+      };
+     })
     })
    });
    const d=await r.json();
    if(!r.ok)throw new Error(d.error);
    setDone({ok:true});
+   setShowWarn(false);
   }catch(e){
    setMsg(e instanceof Error?e.message:'Submit failed');
   }finally{
@@ -220,9 +278,13 @@ export default function Home(){
     {settings.completion_badge&&<div className="pill">{settings.completion_badge}</div>}
     <h1>{settings.completion_heading||'Well done!'}</h1>
     {settings.completion_message&&<p className="muted">{settings.completion_message}</p>}
+    {warns>=MAX_WARNINGS&&<p className="notice">Your quiz was submitted automatically because you left the page too many times.</p>}
    </section>
 
-  :<section className="panel" style={{marginTop:30}}>
+  :<section className="panel" style={{marginTop:30,userSelect:'none',WebkitUserSelect:'none'}}
+    onCopy={e=>e.preventDefault()}
+    onCut={e=>e.preventDefault()}
+    onContextMenu={e=>e.preventDefault()}>
    <div className="top">
     <div>
      <span className="pill">{form.category}</span>
@@ -235,9 +297,9 @@ export default function Home(){
 
    {quiz.questions.map((q,i)=>
     <div className="q" key={q.id}>
-     <strong>{i+1}. {q.question}</strong>
+     <strong style={{display:'block',...arStyle(q.question)}}>{i+1}. {q.question}</strong>
      {q.options.map((o,j)=>
-      <label className="option" key={j}>
+      <label className="option" key={j} style={arStyle(o)}>
        <input type="radio" name={`q${q.id}`}
         checked={answers[q.id]===j}
         onChange={()=>setAnswers({...answers,[q.id]:j})}/>
@@ -253,6 +315,16 @@ export default function Home(){
     {busy?'Submitting…':(settings.submit_button_text||'Submit answers')}
    </button>
   </section>}
+
+  {showWarn&&quiz&&!done&&warns<MAX_WARNINGS&&
+   <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.75)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:999,padding:20}}>
+    <div className="panel" style={{maxWidth:420,textAlign:'center'}}>
+     <h2 style={{color:'#ff7777'}}>Warning {warns} of {MAX_WARNINGS}</h2>
+     <p>You left the competition page. This is not allowed. After {MAX_WARNINGS} warnings your quiz will be submitted automatically.</p>
+     <div className="space"/>
+     <button onClick={()=>setShowWarn(false)}>I understand, continue</button>
+    </div>
+   </div>}
 
   <footer className="small" style={{textAlign:'center',padding:30}}>
    {settings.footer_text||'LUGHA QUEST 2026 · Organized by the IT Department'}

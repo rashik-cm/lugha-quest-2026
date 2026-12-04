@@ -6,7 +6,7 @@ type Quiz={participantId:number;questions:Q[];duration:number;endsAt:number};
 
 const KEY='lugha_quiz_v1';
 const INSTITUTION='Darul Arqam';
-const MAX_WARNINGS=2;
+const MAX_WARNINGS=1;
 const SNAP_EVERY_MS=30000;
 const CHECK_EVERY_MS=3000;
 const MP='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';

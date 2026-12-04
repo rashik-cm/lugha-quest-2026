@@ -220,7 +220,10 @@ export default function Home(){
      ?<img src={settings.logo_url} alt="logo" style={{height:36}}/>
      :(settings.brand_text||'✦ LUGHA QUEST 2026')}
    </div>
-   <a href="/admin" className="small">{settings.admin_link_text||'Admin Login ↗'}</a>
+   <div className="row">
+    {settings.show_leaderboard&&<a href="/leaderboard" className="small">🏆 Leaderboard</a>}
+    <a href="/admin" className="small">{settings.admin_link_text||'Admin Login ↗'}</a>
+   </div>
   </header>
 
   {!quiz?<>

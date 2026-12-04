@@ -21,7 +21,7 @@ export async function GET() {
              accent_color, secondary_color, background_color, panel_color,
              text_color, muted_color, button_text_color,
              logo_url, page_background_image, font_family,
-             show_leaderboard, status
+             show_leaderboard, require_camera, status
       FROM settings WHERE id = 1`;
     return NextResponse.json(s || {}, {
       headers: { 'Cache-Control': 'no-store' },

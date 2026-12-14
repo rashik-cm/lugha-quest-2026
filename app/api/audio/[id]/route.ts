@@ -1,0 +1,12 @@
+import { neon } from "@neondatabase/serverless";
+
+const sql = neon(process.env.DATABASE_URL!);
+
+export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
+  // TODO: admin auth check
+  const { id } = await params;
+  const rows = await sql`SELECT mime_type, audio_base64 FROM audio_recordings WHERE id = ${Number(id)}`;
+  if (!rows.length) return new Response("Not found", { status: 404 });
+  const buf = Buffer.from(rows[0].audio_base64, "base64");
+  return new Response(buf, { headers: { "Content-Type": rows[0].mime_type } });
+}

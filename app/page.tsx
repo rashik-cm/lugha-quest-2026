@@ -184,19 +184,6 @@ export default function Home(){
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[]);
 
- // Press Enter to go back to fullscreen
- useEffect(()=>{
-  if(!(quiz&&!done&&ready&&fsOk&&!inFs))return;
-  const onKey=(e:KeyboardEvent)=>{
-   if(e.key==='Enter'){
-    e.preventDefault();
-    enterFs();
-   }
-  };
-  window.addEventListener('keydown',onKey);
-  return()=>window.removeEventListener('keydown',onKey);
- },[quiz,done,ready,fsOk,inFs]);
-
  // Apply background image / colours / font to the whole page
  useEffect(()=>{
   const b=document.body.style;
@@ -235,6 +222,7 @@ export default function Home(){
      setWarns(s.warns||0);
      setForm({...(s.form||form),institution:INSTITUTION});
      setLeft(Math.max(0,Math.floor((s.quiz.endsAt-Date.now())/1000)));
+     if(canFs())setWarns(MAX_WARNINGS); // page was refreshed/reopened -> auto-submit
     }
    }
   }catch{}
@@ -698,17 +686,6 @@ export default function Home(){
     <video ref={videoRef} autoPlay muted playsInline style={{width:'100%',borderRadius:6,transform:'scaleX(-1)'}}/>
     <div>● Camera on</div>
     {faceNote&&<div style={{color:'#ffb74d',marginTop:4}}>{faceNote}</div>}
-   </div>}
-
-  {quiz&&!done&&ready&&fsOk&&!inFs&&warns<MAX_WARNINGS&&!ending&&
-   <div style={{position:'fixed',inset:0,background:'#05070d',display:'flex',alignItems:'center',justifyContent:'center',zIndex:997,padding:20}}>
-    <div className="panel" style={{maxWidth:420,textAlign:'center'}}>
-     <h2>Full screen required</h2>
-     <p>The competition must be taken in full screen.</p>
-     <p>Press <strong>Enter</strong> or click the button to go back to full screen. Your timer is still running.</p>
-     <div className="space"/>
-     <button autoFocus onClick={enterFs}>Return to full screen (Enter)</button>
-    </div>
    </div>}
 
   {quiz&&!done&&ready&&camRequired&&!camOn&&!noCam&&!ending&&warns<MAX_WARNINGS&&

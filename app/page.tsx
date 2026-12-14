@@ -265,6 +265,18 @@ export default function Home(){
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[left,quiz,ready]);
 
+ // Anti-cheat: Back button -> submit immediately
+ useEffect(()=>{
+  if(!quiz||done||!ready)return;
+  history.pushState(null,'',location.href);
+  const onPop=()=>{
+   lastViolRef.current=Date.now();
+   setWarns(MAX_WARNINGS); // auto-submit effect handles the rest
+  };
+  window.addEventListener('popstate',onPop);
+  return()=>window.removeEventListener('popstate',onPop);
+ },[quiz,done,ready]);
+
  // Anti-cheat: leaving the page/tab -> submit immediately
  useEffect(()=>{
   if(!quiz||done||!ready)return;

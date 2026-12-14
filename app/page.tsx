@@ -13,7 +13,8 @@ const BLUR_WAIT_MS=300;
 const CHECK_EVERY_MS=3000;
 const SEG_MS=5*60*1000;       // each recording segment = 5 minutes
 const VIDEO_BPS=250_000;      // ~20 min ≈ 35 MB
-const UPLOAD_WAIT_MS=20000;   // max wait for video upload before finishing
+const AUDIO_BPS=16_000;       // low-quality voice ≈ 0.12 MB / minute
+const UPLOAD_WAIT_MS=20000;   // max wait for video/audio upload before finishing
 const MP='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const MODEL='https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite';
 const CATEGORIES=[
@@ -33,6 +34,11 @@ const pickMime=()=>{
  return ['video/webm;codecs=vp8','video/webm','video/mp4'].find(m=>MediaRecorder.isTypeSupported(m))||'';
 };
 
+const pickAudioMime=()=>{
+ if(typeof MediaRecorder==='undefined')return '';
+ return ['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(m=>MediaRecorder.isTypeSupported(m))||'';
+};
+
 async function uploadSeg(blob:Blob,pid:number){
  if(blob.size<1000)return;
  const ext=blob.type==='video/mp4'?'mp4':'webm';
@@ -41,6 +47,24 @@ async function uploadSeg(blob:Blob,pid:number){
   try{
    await upload(path,blob,{access:'private',handleUploadUrl:'/api/quiz/video/upload',clientPayload:String(pid)});
    return;
+  }catch{
+   await new Promise(r=>setTimeout(r,2000*(t+1)));
+  }
+ }
+}
+
+// Audio goes to /api/audio (stored in the database)
+async function uploadAudioSeg(blob:Blob,pid:number,seq:number){
+ if(blob.size<500)return;
+ for(let t=0;t<3;t++){
+  try{
+   const fd=new FormData();
+   fd.append('audio',blob,blob.type==='audio/mp4'?'a.m4a':'a.webm');
+   fd.append('participantId',String(pid));
+   fd.append('questionIndex',String(seq));
+   const r=await fetch('/api/audio',{method:'POST',body:fd});
+   if(r.ok)return;
+   throw new Error('upload failed');
   }catch{
    await new Promise(r=>setTimeout(r,2000*(t+1)));
   }
@@ -134,6 +158,9 @@ export default function Home(){
  const segTimerRef=useRef<any>(null);
  const recOnRef=useRef(false);
  const pendingRef=useRef<Set<Promise<void>>>(new Set());
+ const aRecRef=useRef<MediaRecorder|null>(null);
+ const aTimerRef=useRef<any>(null);
+ const aSeqRef=useRef(0);
  quizRef.current=quiz;
  doneRef.current=!!done;
  readyRef.current=ready;
@@ -328,11 +355,13 @@ export default function Home(){
   }
  },[camOn,quiz,done]);
 
- // Record the quiz in segments while the camera is on
+ // Record the quiz (video + voice) in segments while the camera is on
  useEffect(()=>{
   if(!quiz||done||!camRequired||!camOn)return;
   recOnRef.current=true;
+  aSeqRef.current=0;
   startSegment(quiz.participantId);
+  startAudioSegment(quiz.participantId);
   return()=>{stopRecording();};
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[quiz?.participantId,done,camRequired,camOn]);
@@ -373,7 +402,8 @@ export default function Home(){
  async function openCamera():Promise<'ok'|'missing'|'denied'>{
   try{
    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('no camera');
-   const st=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:320},height:{ideal:240},frameRate:{ideal:10,max:15},facingMode:'user'},audio:false});
+   // audio:true -> microphone is asked together with the camera
+   const st=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:320},height:{ideal:240},frameRate:{ideal:10,max:15},facingMode:'user'},audio:true});
    if(streamRef.current)streamRef.current.getTracks().forEach(t=>t.stop());
    streamRef.current=st;
    st.getVideoTracks()[0].addEventListener('ended',()=>{setCamOn(false);snap('camera_off');});
@@ -385,7 +415,7 @@ export default function Home(){
    setCamOn(false);
    const missing=e?.name==='NotFoundError'||e?.name==='DevicesNotFoundError'||e?.message==='no camera';
    setNoCamAsk(missing);
-   setCamMsg(missing?'No camera was found on this device.':'Camera access is required. Please allow the camera in your browser and try again.');
+   setCamMsg(missing?'No camera was found on this device.':'Camera and microphone access is required. Please allow both in your browser and try again.');
    return missing?'missing':'denied';
   }
  }
@@ -402,7 +432,9 @@ export default function Home(){
   const mime=pickMime();
   let rec:MediaRecorder;
   try{
-   rec=new MediaRecorder(st,{...(mime?{mimeType:mime}:{}),videoBitsPerSecond:VIDEO_BPS});
+   // video only here — voice is recorded separately (small low-quality file)
+   const vs=new MediaStream(st.getVideoTracks());
+   rec=new MediaRecorder(vs,{...(mime?{mimeType:mime}:{}),videoBitsPerSecond:VIDEO_BPS});
   }catch{return;}
   const chunks:Blob[]=[];
   rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
@@ -419,22 +451,54 @@ export default function Home(){
   segTimerRef.current=setTimeout(()=>{if(rec.state!=='inactive')rec.stop();},SEG_MS);
  }
 
+ // Voice recording: low bitrate audio segments, uploaded to /api/audio
+ function startAudioSegment(pid:number){
+  const st=streamRef.current;
+  if(!st||!recOnRef.current||typeof MediaRecorder==='undefined')return;
+  const tracks=st.getAudioTracks();
+  if(!tracks.length)return;
+  const mime=pickAudioMime();
+  let rec:MediaRecorder;
+  try{
+   const as=new MediaStream(tracks);
+   rec=new MediaRecorder(as,{...(mime?{mimeType:mime}:{}),audioBitsPerSecond:AUDIO_BPS});
+  }catch{return;}
+  const chunks:Blob[]=[];
+  const seq=aSeqRef.current++;
+  rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
+  rec.onstop=()=>{
+   if(aTimerRef.current){clearTimeout(aTimerRef.current);aTimerRef.current=null;}
+   const type=(rec.mimeType||mime).includes('mp4')?'audio/mp4':'audio/webm';
+   const p:Promise<void>=uploadAudioSeg(new Blob(chunks,{type}),pid,seq).finally(()=>{pendingRef.current.delete(p);});
+   pendingRef.current.add(p);
+   if(aRecRef.current===rec)aRecRef.current=null;
+   if(recOnRef.current&&!doneRef.current&&streamRef.current===st&&st.active)startAudioSegment(pid);
+  };
+  aRecRef.current=rec;
+  rec.start(10000);
+  aTimerRef.current=setTimeout(()=>{if(rec.state!=='inactive')rec.stop();},SEG_MS);
+ }
+
  function stopRecording(){
   recOnRef.current=false;
   const r=recRef.current;
   if(r&&r.state!=='inactive'){try{r.stop();}catch{}}
+  const a=aRecRef.current;
+  if(a&&a.state!=='inactive'){try{a.stop();}catch{}}
  }
 
  async function finishRecording(){
   recOnRef.current=false;
-  const r=recRef.current;
-  if(r&&r.state!=='inactive'){
-   await new Promise<void>(res=>{
-    const old=r.onstop as any;
-    r.onstop=(ev:any)=>{if(old)old.call(r,ev);res();};
-    try{r.stop();}catch{res();}
-   });
-  }
+  const stopOne=async(r:MediaRecorder|null)=>{
+   if(r&&r.state!=='inactive'){
+    await new Promise<void>(res=>{
+     const old=r.onstop as any;
+     r.onstop=(ev:any)=>{if(old)old.call(r,ev);res();};
+     try{r.stop();}catch{res();}
+    });
+   }
+  };
+  await Promise.all([stopOne(recRef.current),stopOne(aRecRef.current)]);
   await Promise.race([
    Promise.all(Array.from(pendingRef.current)),
    new Promise<void>(res=>setTimeout(res,UPLOAD_WAIT_MS))
@@ -480,7 +544,7 @@ export default function Home(){
    if(camRequired&&!noCamRef.current){
     const res=await openCamera();
     if(res==='missing'){exitFs();return;}
-    if(res==='denied')throw new Error('Camera access is required to join this competition. Please allow the camera and try again.');
+    if(res==='denied')throw new Error('Camera and microphone access is required to join this competition. Please allow both and try again.');
    }
    const r=await fetch('/api/participant/start',{
     method:'POST',
@@ -622,7 +686,7 @@ export default function Home(){
 
     {camRequired&&<label style={{display:'flex',gap:10,alignItems:'flex-start',marginTop:18}}>
      <input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} style={{width:'auto',marginTop:4}}/>
-     <span className="small">I agree to keep my camera on during the quiz. My camera is recorded as video during the quiz, and the recording is seen only by the organizers to check fairness.</span>
+     <span className="small">I agree to keep my camera and microphone on during the quiz. My camera is recorded as video and my voice is recorded as audio during the quiz, and the recordings are seen only by the organizers to check fairness.</span>
     </label>}
 
     {camRequired&&noCamAsk&&<div className="notice" style={{marginTop:14}}>
@@ -684,7 +748,7 @@ export default function Home(){
   {quiz&&!done&&camRequired&&camOn&&
    <div style={{position:'fixed',right:12,bottom:12,zIndex:50,width:136,background:'rgba(0,0,0,.65)',borderRadius:10,padding:6,textAlign:'center',fontSize:11}}>
     <video ref={videoRef} autoPlay muted playsInline style={{width:'100%',borderRadius:6,transform:'scaleX(-1)'}}/>
-    <div>● Camera on</div>
+    <div>● Camera &amp; mic on</div>
     {faceNote&&<div style={{color:'#ffb74d',marginTop:4}}>{faceNote}</div>}
    </div>}
 
@@ -692,7 +756,7 @@ export default function Home(){
    <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.85)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:998,padding:20}}>
     <div className="panel" style={{maxWidth:420,textAlign:'center'}}>
      <h2>Camera required</h2>
-     <p>Please turn on your camera to continue the competition. Your timer is still running.</p>
+     <p>Please turn on your camera and microphone to continue the competition. Your timer is still running.</p>
      {camMsg&&<p className="notice">{camMsg}</p>}
      <div className="space"/>
      <button onClick={()=>openCamera()}>Turn on camera</button>

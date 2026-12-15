@@ -340,6 +340,24 @@ export default function Home(){
   };
  },[quiz,done,ready]);
 
+ // Anti-cheat: split screen / resized window (mobile or desktop) -> submit immediately.
+ // Uses screen AREA so rotating the phone is not counted.
+ useEffect(()=>{
+  if(!quiz||done||!ready)return;
+  let base=window.innerWidth*window.innerHeight;
+  const onResize=()=>{
+   const area=window.innerWidth*window.innerHeight;
+   if(area>base)base=area;
+   if(base>0&&area<base*0.7&&!doneRef.current){
+    hiddenRef.current=true;
+    lastViolRef.current=Date.now();
+    setWarns(MAX_WARNINGS);
+   }
+  };
+  window.addEventListener('resize',onResize);
+  return()=>window.removeEventListener('resize',onResize);
+ },[quiz,done,ready]);
+
  // Auto-submit after too many violations
  useEffect(()=>{
   if(quiz&&!done&&ready&&warns>=MAX_WARNINGS){setEnding(true);submit();}

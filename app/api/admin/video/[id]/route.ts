@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 
 export async function GET(
   req: Request,
-  { params }: { params: Promise<{ id: string }> | { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   // TODO: ivide ninte admin auth check cherkkanam (kaanunna admin API route pole)
   const { id } = await params;
@@ -19,7 +19,9 @@ export async function GET(
     return NextResponse.json({ error: 'Bad path' }, { status: 400 });
   }
   const result = await get(p, { access: 'private' });
-  if (!result) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!result || result.statusCode !== 200) {
+    return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  }
   return new Response(result.stream, {
     headers: {
       'Content-Type': p.endsWith('.mp4') ? 'video/mp4' : 'video/webm',

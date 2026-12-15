@@ -7,7 +7,7 @@ const sql = neon(process.env.DATABASE_URL!);
 
 export async function GET(
   _req: Request,
-  { params }: { params: Promise<{ id: string }> | { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   // TODO: admin auth check
   const { id } = await params;

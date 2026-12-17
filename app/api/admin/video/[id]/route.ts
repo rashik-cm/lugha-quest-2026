@@ -1,11 +1,12 @@
 import { list, get } from '@vercel/blob';
 import { NextResponse } from 'next/server';
+import { isAdmin } from '@/lib/auth';
 
 export async function GET(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  // TODO: ivide ninte admin auth check cherkkanam (kaanunna admin API route pole)
+  if (!(await isAdmin())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const { id } = await params;
   const pid = Number(id);
   if (!Number.isInteger(pid)) return NextResponse.json({ error: 'Bad id' }, { status: 400 });

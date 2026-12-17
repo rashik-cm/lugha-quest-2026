@@ -1,4 +1,6 @@
 import { neon } from "@neondatabase/serverless";
+import { NextResponse } from "next/server";
+import { isAdmin } from "@/lib/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -9,7 +11,7 @@ export async function GET(
   _req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  // TODO: admin auth check
+  if (!(await isAdmin())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
   const rows = await sql`SELECT mime_type, audio_base64 FROM audio_recordings WHERE id = ${Number(id)}`;
   if (!rows.length) return new Response("Not found", { status: 404 });

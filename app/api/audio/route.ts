@@ -1,11 +1,13 @@
 import { neon } from "@neondatabase/serverless";
 import { NextResponse } from "next/server";
+import { isAdmin } from "@/lib/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const sql = neon(process.env.DATABASE_URL!);
 
+// Participant page uploads a voice segment here (no admin needed)
 export async function POST(req: Request) {
   try {
     const form = await req.formData();
@@ -29,8 +31,9 @@ export async function POST(req: Request) {
   }
 }
 
+// Admin only: GET /api/audio?participantId=12 -> list of clips (no audio data)
 export async function GET(req: Request) {
-  // TODO: admin auth check
+  if (!(await isAdmin())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const pid = new URL(req.url).searchParams.get("participantId");
   if (!pid) return NextResponse.json({ error: "participantId required" }, { status: 400 });
   const rows = await sql`SELECT id, question_index, created_at FROM audio_recordings
